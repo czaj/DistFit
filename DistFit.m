@@ -31,7 +31,7 @@ end
 if ~exist('dist','var') || isempty(dist)
     disp('Assuming normally distributed WTP')
     dist = 0;
-elseif ~any(dist == [0:7,10:21,31:32])
+elseif ~any(dist == [0:6,10:21,31:32])
 	error('Unsupported distribution type')
 end
 
@@ -99,15 +99,13 @@ if exist('b0','var') && ~isempty(b0)
        cprintf(rgb('DarkOrange'), 'WARNING: Incorrect number of starting values - using midpoint-based estimates as starting values \n')
        b0 = [];
     end
-
-        % Ewa - size,2 te? trzeba tu sprawdza?, czy si? zgadza z liczb? potrzebnych parametrów dla danego rozk?adu
-        % i w zaleznosci od tego, czy dopuszczamy obciecie danych (czyli spike w 0) czy nie. 
-        
-        % Nie rozumiem tej drugiej czêœci - co trzeba wiêcej sprawdziæ?
         
         % Jak b?dzie model ze spike i podanymi warto?ciami startowymi, to trzeba b?dzie sprawdza? czy ich liczba jest ok. 
         % modele ze spike b?d? mia?y wi?cej parametrów. 
         % Potem trzeba te? b?dzie sprawdza?, czy modele ze zmiennymi obja?niaj?cymi maj? wystarczaj?c? liczb? parametrów. 
+        
+        % Chyba nie ma tego problemu, bo ka¿de b0 ma teraz wiêcej
+        % parametrów, wiêc to siê zgadza.
 end
 
 if INPUT.Spike
