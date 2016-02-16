@@ -23,7 +23,11 @@ switch type
         delta = B(2); % shape parameter #2
         mi = B(3); % location parameter
         sigma = B(4); % scale parameter
-        % p = ?
+        p = zeros(size(x));
+        p((x > mi) & (x <= mi+sigma)) = 0.5*erfc(-(gamma+delta*log((x((x > mi) & (x <= mi+sigma))-mi)./sigma))/(2^0.5));
+        p(x > mi + sigma) = 0.5*(1+erf((gamma+delta*log((x(x > mi + sigma)-mi)./sigma))/(2^0.5)));
+        p(x <= mi) = 0; % Co dla x <=  mi? Czy wg Wolframa to 0? Bo to wg mnie jest
+        % niejasne, tam jest s³owo "true" zamiast przedzia³u.
 	case 'SL0' % semi-bounded (at 0)
         if size(B,1)~=3
             if size(B,1)==4 && B(3) == 0
@@ -40,7 +44,12 @@ switch type
             mi = 0; % location parameter
             sigma = B(3); % scale parameter            
         end        
-        % p = ?
+        p = zeros(size(x));
+        % Rozumiem, ¿e mo¿na tu zostawiæ mi, bo zostanie za to podstawione
+        % 0, prawda? To chyba taki sam wzór jak na SL, tak? Skopiowa³am.
+        p((x > mi) & (x <= mi+sigma)) = 0.5*erfc(-(gamma+delta*log((x((x > mi) & (x <= mi+sigma))-mi)./sigma))/(2^0.5));
+        p(x > mi + sigma) = 0.5*(1+erf((gamma+delta*log((x(x > mi + sigma)-mi)./sigma))/(2^0.5)));
+        p(x <= mi) = 0; % Zgadza siê?
 	case 'SB' % bounded
         if size(B,1)~=4
             error('Incorrect number of parameters - Johnson SU requires 4 parameters')
@@ -52,7 +61,8 @@ switch type
         p = zeros(size(x));
         p((x > mi) & (x < mi+sigma/2)) = 0.5*erfc(-(gamma+delta*log((x((x > mi) & (x < mi+sigma/2))-mi)./(-x((x > mi) & (x < mi+sigma/2))+mi+sigma)))/(2^0.5));
         p((x >= mi + sigma/2) & (x < mi + sigma)) = 0.5*(1+erf((gamma+delta*log((x((x >= mi + sigma/2) & (x < mi + sigma))-mi)./(-x((x >= mi + sigma/2) & (x < mi + sigma))+mi+sigma)))/(2^0.5)));
-        p(x >=  mi + sigma) = 1;        
+        p(x >=  mi + sigma) = 1;    
+        p(x <= mi) = 0; % Zgadza siê?
    case 'SB0' % bounded (at 0)
         if size(B,1)~=3
             if size(B,1)==4 && B(3) == 0
@@ -69,7 +79,12 @@ switch type
             mi = 0; % location parameter
             sigma = B(3); % scale parameter            
         end        
-        % p = ?       
+        % Znowu przeklei³am z SB, bo to chyba to samo...
+        p = zeros(size(x));
+        p((x > mi) & (x < mi+sigma/2)) = 0.5*erfc(-(gamma+delta*log((x((x > mi) & (x < mi+sigma/2))-mi)./(-x((x > mi) & (x < mi+sigma/2))+mi+sigma)))/(2^0.5));
+        p((x >= mi + sigma/2) & (x < mi + sigma)) = 0.5*(1+erf((gamma+delta*log((x((x >= mi + sigma/2) & (x < mi + sigma))-mi)./(-x((x >= mi + sigma/2) & (x < mi + sigma))+mi+sigma)))/(2^0.5)));
+        p(x >=  mi + sigma) = 1;    
+        p(x <= mi) = 0; % Zgadza siê?
    otherwise
       error('Unknown distribution type');
 end
