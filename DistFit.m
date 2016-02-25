@@ -659,7 +659,7 @@ fprintf('%-*s% *d\n',mCW2(1)+spacing+spacing2,R_out{9+numX,1}, mCW2(2),R_out{9+n
 fprintf('%-*s% *d\n',mCW2(1)+spacing+spacing2,R_out{10+numX,1}, mCW2(2),R_out{10+numX,2})
 
 
-% save out2
+ save out2
 
 sim1 = 1e3;
 sim2 = 1e3;
@@ -670,10 +670,21 @@ if INPUT.SimStats
     switch dist
         case 0 % normal
             Bmtx(sim1,sim2) = 0;
-            for i = 1:sim1
-                Bmtx(i,:) = random('normal',Bi(i,1),Bi(i,2),[1,sim2]);
-            end
-            % trzeba doda? spike i covariates... 
+             if INPUT.SpikeTrue == 0;
+                 for i = 1:sim1
+                     Bmtx(i,:) = random('normal',Bi(i,1)+sum(mean(INPUT.X,1).*Bi(i,3:2+numX)),Bi(i,2)+sum(std(INPUT.X,1).*Bi(i,3+numX:2+2*numX)),[1,sim2]);
+                 end
+             elseif INPUT.SpikeTrue == 1;
+                 for i = 1:sim1
+                      Bmtx(i,:) = random('normal',Bi(i,1)+sum(mean(INPUT.X,1).*Bi(i,4:3+numX)),Bi(i,2)+sum(std(INPUT.X,1).*Bi(i,4+numX:3+2*numX)),[1,sim2]);
+                 end
+                 BiSpike(sim1,3) = 0;
+                 for i = 1:sim1
+                      BiSpike(i,1) = normcdf(Bi(i,3)+sum(mean(INPUT.X,1).*Bi(i,3+2*numX:2+3*numX)));
+                      BiSpike(i,2) = random('unif',0,1);
+                      BiSpike(i,3) = (BiSpike(i,2)<BiSpike(i,1));
+                 end
+             end
         case 1
 %             ... 
 
