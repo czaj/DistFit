@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: Cite the software and report the release or Git commit used. Cite the applicable methodological sources
+  listed in the README.
+type: software
+title: 'DistFit: fitting willingness-to-pay distributions to contingent valuation data in MATLAB'
+authors:
+- family-names: Czajkowski
+  given-names: Mikołaj
+  orcid: https://orcid.org/0000-0001-5118-2308
+- family-names: Zawojska
+  given-names: Ewa
+repository-code: https://github.com/czaj/DistFit
+url: https://github.com/czaj/DistFit
+references:
+- type: article
+  authors:
+  - family-names: Czajkowski
+    given-names: Mikołaj
+  - family-names: Zawojska
+    given-names: Ewa
+  - family-names: Meade
+    given-names: Norman
+  - family-names: da Motta
+    given-names: Ronaldo Seroa
+  - family-names: Welsh
+    given-names: Mike
+  - family-names: Ortiz
+    given-names: Ramon Arigoni
+  title: On the inference about a willingness-to-pay distribution using contingent valuation data
+  doi: 10.1016/j.ecolecon.2024.108207
+  journal: Ecological Economics
+  year: 2024
+- type: article
+  authors:
+  - family-names: Botev
+    given-names: Z. I.
+  title: 'The Normal Law Under Linear Restrictions: Simulation and Estimation via Minimax Tilting'
+  doi: 10.1111/rssb.12162
+  journal: 'Journal of the Royal Statistical Society Series B: Statistical Methodology'
+  year: 2017
