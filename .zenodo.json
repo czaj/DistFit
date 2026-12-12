@@ -1,0 +1,39 @@
+{
+  "title": "DistFit: fitting willingness-to-pay distributions to contingent valuation data in MATLAB",
+  "upload_type": "software",
+  "description": "<p>MATLAB code for fitting parametric distributions of willingness to pay to interval-valued contingent valuation data, with a choice of over 15 distributions (including normal, logistic, Johnson SU, lognormal, Weibull and gamma), covariates and weights.</p><p>Please cite the software (with the version used) and Czajkowski et al. (2024), Ecological Economics.</p>",
+  "creators": [
+    {
+      "name": "Czajkowski, Mikołaj",
+      "affiliation": "University of Warsaw",
+      "orcid": "0000-0001-5118-2308"
+    },
+    {
+      "name": "Zawojska, Ewa",
+      "affiliation": "University of Warsaw"
+    }
+  ],
+  "license": "cc-by-4.0",
+  "access_right": "open",
+  "keywords": [
+    "contingent valuation",
+    "willingness to pay",
+    "distribution fitting",
+    "interval data",
+    "MATLAB"
+  ],
+  "language": "eng",
+  "related_identifiers": [
+    {
+      "identifier": "10.1016/j.ecolecon.2024.108207",
+      "relation": "references",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    }
+  ],
+  "communities": [
+    {
+      "identifier": "czaj"
+    }
+  ]
+}
