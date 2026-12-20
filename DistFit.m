@@ -31,9 +31,16 @@ end
 if ~isfield(INPUT,'Spike') || isempty(INPUT.Spike)
     INPUT.Spike = false;
 end
+SpikeCens = false; % INPUT.Spike = 2: spike at 0 by censoring the distribution at 0 (Kristrom 1997), no additional parameter
 if ~islogical(INPUT.Spike)
     if any(INPUT.Spike == [0,1])
         INPUT.Spike = (INPUT.Spike==1);
+    elseif isscalar(INPUT.Spike) && INPUT.Spike == 2
+        if ~any(dist == 0:6)
+            error('INPUT.Spike = 2 (spike at 0 by censoring) requires a distribution defined on the whole real line (dist = 0-6)')
+        end
+        SpikeCens = true;
+        INPUT.Spike = false; % no separate spike parameter - the probability of 0 is F(0)
     else
         error('INPUT.Spike value not logical')
     end
@@ -109,6 +116,13 @@ if dist == 5 && any(INPUT.bounds(:,2) == Inf)
 %    INPUT.bounds(:,1) = min(INPUT.bounds,[],2);
 end
 
+if SpikeCens % observed WTP = max(WTP*,0): an observation with upper bound 0 contributes P(WTP* <= 0) = F(0)
+    if any(INPUT.bounds(:,2) < 0)
+        cprintf(rgb('DarkOrange'), 'WARNING: Data contains observations with negative upper bounds, not consistent with WTP censored at 0 \n')
+    end
+    INPUT.bounds(INPUT.bounds(:,2) == 0,1) = -Inf;
+end
+
 
 % this is temporary:
 % if dist == 21 && any(INPUT.bounds(:) == 0)
@@ -165,6 +179,15 @@ numDistParam = 1*any(dist == [10,14,31]) + 2*any(dist == [0:2,5,11:13,15,16,18:2
 
 numX = size(INPUT.X,2);
 numB = (numDistParam + INPUT.Spike) * (1 + numX);
+
+if ~isfield(INPUT,'BActive') || isempty(INPUT.BActive) % 1 - parameter estimated, 0 - parameter fixed at its starting value (b0)
+    INPUT.BActive = true(numB,1);
+elseif numel(INPUT.BActive) ~= numB
+    error(['Length of INPUT.BActive (',num2str(numel(INPUT.BActive)),') not consistent with the number of model parameters (',num2str(numB),')'])
+else
+    INPUT.BActive = INPUT.BActive(:) ~= 0;
+end
+numBActive = sum(INPUT.BActive);
 
 
 %% starting values:
@@ -421,6 +444,17 @@ if INPUT.Spike
         cprintf('*blue','spike ')
         cprintf('density at 0.\n\n')
     end
+elseif SpikeCens
+    cprintf(' with ')
+    cprintf('*blue','spike ')
+    cprintf('at 0 by censoring, P(WTP = 0) = F(0)')
+    if numX>0
+        cprintf(', and ')
+        cprintf('*blue',[num2str(numX),' '])
+        cprintf('covariate(s) of distribution parameters.\n\n')
+    else
+        cprintf('.\n\n')
+    end
 else
     if numX>0
         cprintf(' with ')
@@ -429,6 +463,9 @@ else
     else
         cprintf('.\n\n')
     end
+end
+if numBActive < numB
+    cprintf(['Parameters fixed at their starting values (INPUT.BActive = 0): ',num2str(numB-numBActive),' out of ',num2str(numB),'.\n\n'])
 end
 
 
@@ -529,6 +566,12 @@ switch dist
         C = [zeros(2*size(INPUT.bounds,1),1);ones(size(INPUT.bounds,1),1)];
 end
 
+% optimize over active parameters only (INPUT.BActive); the fixed ones enter the constraints at their values in b0
+bFix = b0(:);
+C = C - A(:,~INPUT.BActive)*bFix(~INPUT.BActive);
+A = A(:,INPUT.BActive);
+LLfun = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive));
+
 
 % save tmp0
 
@@ -539,11 +582,11 @@ end
 
 if  isfield(INPUT,'Algorithm') && ~isempty(INPUT.Algorithm) && isequal(INPUT.Algorithm,'search')
 
-    [Results.beta, Results.fval,Results.flag,Results.out] = fminsearch(@(b) -sum(LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT, dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,b)), b0,options_tmp);
+    [Results.beta, Results.fval,Results.flag,Results.out] = fminsearch(@(b) -sum(LLfun(b)), b0(INPUT.BActive),options_tmp);
 
 else
     
-    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT, dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,b)), b0,A,C,[],[],[],[],[],INPUT.OptimOpt);
+    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LLfun(b)), b0(INPUT.BActive),A,C,[],[],[],[],[],INPUT.OptimOpt);
 
 end
 
@@ -555,12 +598,14 @@ end
 %% generate output
 
 
-Results.beta = Results.beta(:);
+Results.beta = Results.beta(:); % active parameters only (until the covariance matrix is computed)
 Results.fval = -Results.fval;
 Results.RealMin = INPUT.RealMin;
+Results.SpikeCensored = SpikeCens;
+Results.BActive = INPUT.BActive;
 
 if INPUT.HessEstFix == 3
-    Results.hess = hessian(@(B) -sum(LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,B)),Results.beta);
+    Results.hess = hessian(@(B) -sum(LLfun(B)),Results.beta);
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
     if err ~= 0
@@ -571,7 +616,7 @@ end
 
 if INPUT.HessEstFix == 2
 %     Results.jacobian2 = jacobianest(@(B) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,B),Results.beta);
-    jacobian = jacobianest(@(B) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,B),Results.beta);
+    jacobian = jacobianest(LLfun,Results.beta);
     Results.hess = jacobian'*jacobian;
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
@@ -582,8 +627,8 @@ if INPUT.HessEstFix == 2
 end
 
 if INPUT.HessEstFix == 1 || isequal(INPUT.Algorithm,'search')
-    f = LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,Results.beta);
-    jacobian = numdiff(@(B) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,B),f,Results.beta,isequal(INPUT.OptimOpt.FinDiffType,'central'));
+    f = LLfun(Results.beta);
+    jacobian = numdiff(LLfun,f,Results.beta,isequal(INPUT.OptimOpt.FinDiffType,'central'));
     Results.hess = jacobian'*jacobian;
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
@@ -601,9 +646,21 @@ if INPUT.HessEstFix == 0 && ~isequal(INPUT.Algorithm,'search')
     end
 end
 
+if numBActive < numB % back to the full parameter vector: fixed parameters have zero rows and columns in hess and ihess, s.e. = NaN
+    Results.beta = reshape(BActiveFill(Results.beta,b0,INPUT.BActive),[],1);
+    hess_tmp = zeros(numB);
+    hess_tmp(INPUT.BActive,INPUT.BActive) = Results.hess;
+    Results.hess = hess_tmp;
+    ihess_tmp = zeros(numB);
+    ihess_tmp(INPUT.BActive,INPUT.BActive) = Results.ihess;
+    Results.ihess = ihess_tmp;
+end
+
 Results.std = sqrt(diag(Results.ihess));
 Results.std(logical(imag(Results.std))) = NaN;
+Results.std(~INPUT.BActive) = NaN;
 Results.pv = pv(Results.beta,Results.std);
+Results.pv(~INPUT.BActive) = NaN;
 Results.stars = cell(size(Results.beta));
 Results.stars(Results.pv < 0.01) = {'***'};
 Results.stars((Results.pv >= 0.01) & (Results.pv < 0.05)) = {'** '};
@@ -783,18 +840,21 @@ end
 
 R_out(numX+6,1) = {'Model diagnostics:'};
 R_out(numX+7:numX+11,1) = {'LL';'AIC/n';'BIC/n';'n';'k'};
-R_out(numX+7:numX+11,2) = num2cell([Results.fval; (2*numB-2*Results.fval)/size(INPUT.bounds,1); (log(size(INPUT.bounds,1))*numB-2*Results.fval)/size(INPUT.bounds,1); size(INPUT.bounds,1); numB]);
+R_out(numX+7:numX+11,2) = num2cell([Results.fval; (2*numBActive-2*Results.fval)/size(INPUT.bounds,1); (log(size(INPUT.bounds,1))*numBActive-2*Results.fval)/size(INPUT.bounds,1); size(INPUT.bounds,1); numBActive]);
 
 Results.R_out = R_out;
-Results.AIC = (2*numB-2*Results.fval)/size(INPUT.bounds,1);
-Results.AICc = ((2*numB-2*Results.fval) + 2*numB*(numB+1)/(size(INPUT.bounds,1)-numB-1))/size(INPUT.bounds,1);
-Results.BIC = (log(size(INPUT.bounds,1))*numB-2*Results.fval)/size(INPUT.bounds,1);
-Results.ModelDiagnostics = [Results.fval; (2*numB-2*Results.fval)/size(INPUT.bounds,1); (log(size(INPUT.bounds,1))*numB-2*Results.fval)/size(INPUT.bounds,1); size(INPUT.bounds,1); numB];
+Results.AIC = (2*numBActive-2*Results.fval)/size(INPUT.bounds,1);
+Results.AICc = ((2*numBActive-2*Results.fval) + 2*numBActive*(numBActive+1)/(size(INPUT.bounds,1)-numBActive-1))/size(INPUT.bounds,1);
+Results.BIC = (log(size(INPUT.bounds,1))*numBActive-2*Results.fval)/size(INPUT.bounds,1);
+Results.ModelDiagnostics = [Results.fval; (2*numBActive-2*Results.fval)/size(INPUT.bounds,1); (log(size(INPUT.bounds,1))*numBActive-2*Results.fval)/size(INPUT.bounds,1); size(INPUT.bounds,1); numBActive];
 
 
 %% display the results
 
 cprintf('\n\nFitted '); cprintf('*blue',[Distributions{[Distributions{:,1}]==dist,2},' ']); cprintf('distribution parameters:\n')
+if SpikeCens
+    cprintf('(spike at 0 by censoring: P(WTP = 0) = F(0); descriptive statistics refer to max(WTP,0))\n')
+end
 
 [~,mCW1] = CellColumnWidth(R_out(4:4+numX,:)); % width and max width of each column
 spacing = 2;
@@ -1066,7 +1126,7 @@ if INPUT.SimStats
 %         Bmtx(repmat(tSpike',[1,sim2])) = 0;
         Bmtx(~isnan(Bmtx) & repmat(tSpike,[sim2,1])) = 0; % spike must enter like this (to each distribution) - otherwise s.e. will blow up. 
             
-        if isfield(INPUT,'Censor0') && INPUT.Censor0 == 1
+        if (isfield(INPUT,'Censor0') && INPUT.Censor0 == 1) || SpikeCens % SpikeCens: observed WTP = max(WTP,0)
             Bmtx(Bmtx<0) = 0;
         end
 % %         stats1 = [nanmean(Bmtx(:)) nanstd(Bmtx(:)) nanmedian(Bmtx(:)) quantile((Bmtx(:)),0.025) quantile((Bmtx(:)),0.975)];
@@ -1139,5 +1199,11 @@ if INPUT.SimStats
         
     end
 end
+
+
+function b = BActiveFill(bActive,b0,BActive)
+% full parameter vector: active parameters (BActive = 1) from bActive, fixed ones (BActive = 0) from b0
+b = b0;
+b(BActive) = bActive;
 
 
