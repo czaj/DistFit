@@ -380,12 +380,12 @@ if ~isfield(INPUT,'OptimOpt') || isempty(INPUT.OptimOpt)
             INPUT.OptimOpt.Algorithm = 'interior-point'; %'sqp'; 'active-set'; 'trust-region-reflective';
         end
     end    
-    INPUT.OptimOpt.MaxFunEvals = INPUT.MaxIter*10; %1e12; % Maximum number of function evaluations allowed (1000)
     if isfield(INPUT,'MaxIter')
         INPUT.OptimOpt.MaxIter = INPUT.MaxIter; 
     else
         INPUT.OptimOpt.MaxIter = 1e3; % Maximum number of iterations allowed (500)
     end
+    INPUT.OptimOpt.MaxFunEvals = INPUT.OptimOpt.MaxIter*10; %1e12; % Maximum number of function evaluations allowed (1000)
     INPUT.OptimOpt.GradObj = 'off';
     INPUT.OptimOpt.FinDiffType = 'central'; % ('forward')
     INPUT.OptimOpt.TolFun = 1e-12;
