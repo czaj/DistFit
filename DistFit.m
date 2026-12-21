@@ -568,7 +568,8 @@ end
 
 % optimize over active parameters only (INPUT.BActive); the fixed ones enter the constraints at their values in b0
 bFix = b0(:);
-C = C - A(:,~INPUT.BActive)*bFix(~INPUT.BActive);
+bFix = reshape(bFix(~INPUT.BActive),[],1); % column also when b0 is a scalar: b0(false) is 0x0, and C - A(:,[])*[] would be n x 0
+C = C - A(:,~INPUT.BActive)*bFix;
 A = A(:,INPUT.BActive);
 LLfun = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive));
 
