@@ -2,9 +2,9 @@ function f = LL_DistFit(bounds, X, weights, dist, Spike, RealMin, ExpB, b0, Cens
 % Log-likelihood contributions (weighted) of the DistFit models.
 %
 % bounds  - n x 2 matrix [l u] of the observed WTP:
-%           l == u  exact observation (e.g. open-ended question) - density f(y)
-%           l <  u  interval (l, u] for continuous distributions, [l, u] on the integers for discrete
-%                   distributions (Poisson, negative binomial); l = -Inf and u = Inf are allowed
+%           l == u  exact observation (e.g. open-ended question) - density f(y) (pmf for discrete distributions)
+%           l <  u  interval (l, u]; for discrete distributions (Poisson, negative binomial) the integers
+%                   floor(l)+1, ..., floor(u); l = -Inf and u = Inf are allowed
 % X       - n x numX covariates of all distribution parameters (and of the spike)
 % weights - n x 1 observation weights
 % dist    - distribution code (see DistFit)
@@ -18,10 +18,10 @@ function f = LL_DistFit(bounds, X, weights, dist, Spike, RealMin, ExpB, b0, Cens
 % Probability of an observation, with F, f the CDF and density (pmf) of the latent WTP* and p the spike probability
 % (p = 0 without Spike), Fc(t) = F(t), and with censoring Fc(t) = 0 for t < 0:
 %   interval l < u, continuous:  (1-p)*[Fc(u) - Fc(l)] + p*1{l < 0 <= u}
-%   interval l < u, discrete:    (1-p)*[F(floor(u)) - F(ceil(l)-1)] + p*1{l <= 0 <= u}
+%   interval l < u, discrete:    (1-p)*[F(floor(u)) - F(floor(l))] + p*1{l < 0 <= u}
 %   exact y, continuous:         (1-p)*f(y), except y = 0 in a model with a mass at 0 (Spike or Censor0):
 %                                p + (1-p)*F(0) with censoring, p without censoring
-%   exact y, discrete:           (1-p)*pmf(y) + p*1{y = 0} (the interval formula with l = u)
+%   exact y, discrete:           (1-p)*pmf(y) + p*1{y = 0}
 
 if nargin < 9 || isempty(Censor0)
     Censor0 = false;
@@ -70,9 +70,12 @@ u = bounds(:,2);
 Exact = (l == u);
 
 Dens = false(n,1); % observations contributing a density
-if any(dist == [31,32]) % discrete: closed intervals on the integers, P(ceil(l) <= WTP <= floor(u))
-    dp = DistCDF(dist,floor(u),bDist) - DistCDF(dist,ceil(l)-1,bDist);
-    Hit0 = (l <= 0) & (u >= 0); % the spike adds to intervals that include 0
+if any(dist == [31,32]) % discrete: intervals (l, u] on the integers, P(floor(l) < WTP <= floor(u)); exact y: pmf(y)
+    dp = DistCDF(dist,floor(u),bDist) - DistCDF(dist,floor(l),bDist);
+    if any(Exact)
+        dp(Exact) = DistCDF(dist,floor(u(Exact)),bDist(Exact,:)) - DistCDF(dist,ceil(u(Exact))-1,bDist(Exact,:)); % 0 for non-integer y
+    end
+    Hit0 = (~Exact & (l < 0) & (u >= 0)) | (Exact & (u == 0)); % 0 in (l, u], or an exact zero
 else % continuous: intervals (l, u]
     dp = zeros(n,1);
     Fu = DistCDF(dist,u,bDist);

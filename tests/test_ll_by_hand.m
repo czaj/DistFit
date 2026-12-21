@@ -42,17 +42,17 @@ v = LL([0 0; 1 2], 13, true, [3 0.7 -1], false);
 p = [q; (1-q)*(wblcdf(2,3,0.7)-wblcdf(1,3,0.7))];
 T = tcheck(T, 'LL by hand: Weibull (shape 0.7) + spike, [0 0] = p (density at 0 is infinite)', max(abs(v - log(p))) < tol);
 
-% 7. Poisson + spike (ZIP): closed intervals on the integers
+% 7. Poisson + spike (ZIP): intervals (l, u] on the integers, exact counts = pmf
 lam = 2.5; q = normcdf(-0.7); F = @(x) poisscdf(x, lam); g = @(x) poisspdf(x, lam);
-B = [0 0; 1 3; 0 2; 2 2; 0.5 2.5; 4 Inf; 3 5];
-p = [q+(1-q)*g(0); (1-q)*(F(3)-F(0)); q+(1-q)*F(2); (1-q)*g(2); (1-q)*(F(2)-F(0)); (1-q)*(1-F(3)); (1-q)*(F(5)-F(2))];
-T = tcheck(T, 'LL by hand: Poisson + spike (ZIP), [l,u] on integers: [1 3] = F(3)-F(0), [3 5] = F(5)-F(2)', max(abs(LL(B,31,true,[lam -0.7],false) - log(p))) < tol);
+B = [0 0; 1 3; 0 2; 2 2; 0.5 2.5; 4 Inf; 3 5; -Inf 2];
+p = [q+(1-q)*g(0); (1-q)*(F(3)-F(1)); (1-q)*(F(2)-F(0)); (1-q)*g(2); (1-q)*(F(2)-F(0)); (1-q)*(1-F(4)); (1-q)*(F(5)-F(3)); q+(1-q)*F(2)];
+T = tcheck(T, 'LL by hand: Poisson + spike (ZIP), (l,u] on integers: [1 3] = F(3)-F(1), [3 5] = F(5)-F(3), [0 2] without spike', max(abs(LL(B,31,true,[lam -0.7],false) - log(p))) < tol);
 
-% 8. Negative binomial, no spike: same interval semantics whatever the values
+% 8. Negative binomial, no spike: the same interval semantics whatever the values
 r = 3; pp = 0.4; F = @(x) nbincdf(x, r, pp);
 B = [1 1; 1 2; 10 12; 0 0];
-p = [nbinpdf(1,r,pp); F(2)-F(0); F(12)-F(9); nbinpdf(0,r,pp)];
-T = tcheck(T, 'LL by hand: negative binomial, [1 2] = F(2)-F(0), [10 12] = F(12)-F(9)', max(abs(LL(B,32,false,[r pp],false) - log(p))) < tol);
+p = [nbinpdf(1,r,pp); F(2)-F(1); F(12)-F(10); nbinpdf(0,r,pp)];
+T = tcheck(T, 'LL by hand: negative binomial, [1 2] = F(2)-F(1), [10 12] = F(12)-F(10)', max(abs(LL(B,32,false,[r pp],false) - log(p))) < tol);
 
 % 9. Covariates in the distribution and in the spike, observation weights
 X = [0; 1; -1];

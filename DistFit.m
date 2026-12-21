@@ -113,7 +113,7 @@ if any(dist == [10:21,23,31:32]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0)
 end
 
 if any(dist == [31,32]) && any(INPUT.bounds(isfinite(INPUT.bounds)) ~= round(INPUT.bounds(isfinite(INPUT.bounds))))
-    cprintf(rgb('DarkOrange'), 'WARNING: Non-integer bounds with a discrete distribution - [l, u] is read as the integers from ceil(l) to floor(u) \n')
+    cprintf(rgb('DarkOrange'), 'WARNING: Non-integer bounds with a discrete distribution - (l, u] is read as the integers from floor(l)+1 to floor(u) \n')
 end
 
 % if any(dist == [31:32]) && ~isinteger(INPUT.bounds(isfinite(INPUT.bounds))) % also 32?
@@ -1190,7 +1190,7 @@ if INPUT.SimStats
         stats_out(1,2:7+6) = {'mean','s.d.','median','q0.025','q0.1','q0.25','q0.33','q0.66','q0.75','q0.9','q0.975','p(W <= 0)'};
         stats = [nanmedian(StatsDraws,1); nanstd(StatsDraws,[],1); quantile(StatsDraws,0.025,1); quantile(StatsDraws,0.975,1)];
         if INPUT.Spike % probability of the spike (structural zero), column 13 as before
-            stats = [stats, [mean(pSpike); std(pSpike); quantile(pSpike,0.025); quantile(pSpike,0.975)]]; %#ok<AGROW>
+            stats = [stats, [median(pSpike); std(pSpike); quantile(pSpike,0.025); quantile(pSpike,0.975)]]; %#ok<AGROW> % median, as the other columns
             stats_out(1,end+1) = {'p.spike'};
         end
         if INPUT.Spike || INPUT.Censor0 % model with a mass at 0: probability of WTP = 0 (last column)
