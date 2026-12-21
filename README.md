@@ -39,6 +39,39 @@ Intervals are closed on the left and open on the right: [l, u). For continuous d
 
 The discrete distributions (Poisson, negative binomial) follow the same rule on the integers: `[l u]` with l < u means ceil(l) ≤ WTP ≤ ceil(u) − 1, P = F(ceil(u) − 1) − F(ceil(l) − 1), so adjacent classes [0 5], [5 10], … do not overlap; `[y y]` is the probability of y (0 for non-integer y). A count "from 1 to 3" is `[1 4]`. A warning is shown for non-integer bounds.
 
+### Examples
+
+```matlab
+% Payment card with amounts 0, 5, 10, 20, 50: the respondent marks the largest amount (s)he would pay.
+% "0" -> [0 5], "5" -> [5 10], ..., "50" -> [50 Inf]. With a spike (or censoring at 0) the answer "0"
+% includes WTP = 0; it also includes 0 < WTP < 5.
+INPUT.bounds = [0 5; 5 10; 20 50; 50 Inf; 0 5];
+
+% Zeros known from a separate question ("Would you pay anything?"): "no" -> [0 0]; a "yes" followed by
+% "0" on the card -> [realmin 5] (WTP > 0, below 5).
+INPUT.bounds = [0 0; realmin 5; 10 20];
+
+% Single-bounded dichotomous choice with bid b: "yes" -> [b Inf], "no" -> [0 b] (WTP >= 0 assumed, and with
+% a mass at 0 the zeros are included) or [-Inf b] (negative WTP allowed, distributions 0-6 without censoring).
+INPUT.bounds = [bid.*(yes==1), bid.*(yes==0) + Inf*(yes==1)];   % [b Inf] or [0 b]
+
+% Double-bounded: yes-yes [b_high Inf], yes-no [b b_high], no-yes [b_low b], no-no [0 b_low].
+
+% Open-ended answers y: [y y] (density), with exact zeros [0 0].
+INPUT.bounds = [y y];
+
+% Models with a mass at zero
+INPUT.Spike = 1;      % zero inflation (hurdle for distributions on positive values)
+INPUT.Censor0 = 1;    % censoring at 0 (Kristrom spike model, Tobit); dist 0-6 only
+                      % INPUT.Spike = 2 is the same as INPUT.Censor0 = 1 without zero inflation
+Results = DistFit(INPUT, 1);   % logistic
+
+% Fixing parameters at their starting values (e.g. covariates in mu only, logistic with X):
+% b = [mu sigma, b_mu(X), b_sigma(X)]
+INPUT.X = x; INPUT.BActive = [1 1 1 0];
+INPUT.MaxIter = 1e4;  % more iterations (and 10 x MaxIter function evaluations)
+```
+
 The probabilities are not computed with any shift of the bounds and a probability that underflows to 0 is not replaced by a density: with `INPUT.RealMin = 1` (default) every contribution is floored at `eps` (2.2e-16) before taking the logarithm, and probabilities (not densities) are capped at 1.
 
 ## Mass at zero: `INPUT.Spike` and `INPUT.Censor0`
