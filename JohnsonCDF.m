@@ -35,7 +35,7 @@ end
 
 switch type
 	case 'SU' % unbounded
-        p = 0.5.*(1+erf((gamma+delta.*asinh((x-xi)./sigma))./(2^0.5)));
+        p = 0.5.*erfc(-(gamma+delta.*asinh((x-xi)./sigma))./(2^0.5)); % = Phi(z); erfc keeps precision in the lower tail
 	case 'SL' % semi-bounded
         p = zeros(size(x));
         ind1 = (x > xi) & (x <= xi+sigma);

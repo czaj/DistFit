@@ -1,7 +1,32 @@
-function f = LL_DistFit(bounds, X, weights, dist, Spike, RealMin, ExpB, b0)
+function f = LL_DistFit(bounds, X, weights, dist, Spike, RealMin, ExpB, b0, Censor0)
+% Log-likelihood contributions (weighted) of the DistFit models.
+%
+% bounds  - n x 2 matrix [l u] of the observed WTP:
+%           l == u  exact observation (e.g. open-ended question) - density f(y) (pmf for discrete distributions)
+%           l <  u  interval [l, u): l is paid, u is not (payment card, dichotomous choice); for discrete
+%                   distributions (Poisson, negative binomial) the integers ceil(l), ..., ceil(u)-1;
+%                   l = -Inf and u = Inf are allowed
+% X       - n x numX covariates of all distribution parameters (and of the spike)
+% weights - n x 1 observation weights
+% dist    - distribution code (see DistFit)
+% Spike   - zero inflation: with probability p = Phi(b_spike + X*b_spike_cov) WTP = 0 (structural zero)
+% RealMin - 1: probabilities floored at eps before taking logs (default in DistFit), 0: no floor
+% ExpB    - parameters entering as exp(b)
+% b0      - parameter vector
+% Censor0 - censoring at 0 (observed WTP = max(WTP*,0)): P(WTP = 0) includes F(0); continuous distributions
+%           defined on the whole real line only (dist 0-6)
+%
+% Probability of an observation, with F, f the CDF and density (pmf) of the latent WTP* and p the spike probability
+% (p = 0 without Spike); Fc(t) = P(observed WTP < t): F(t), and with censoring 0 for t <= 0:
+%   interval l < u, continuous:  (1-p)*[Fc(u) - Fc(l)] + p*1{l <= 0 < u}
+%   interval l < u, discrete:    (1-p)*[F(ceil(u)-1) - F(ceil(l)-1)] + p*1{l <= 0 < u}
+%   exact y, continuous:         (1-p)*f(y), except y = 0 in a model with a mass at 0 (Spike or Censor0):
+%                                p + (1-p)*F(0) with censoring, p without censoring
+%   exact y, discrete:           (1-p)*pmf(y) + p*1{y = 0}
 
-% save CDF_WTP_tmp
-% return
+if nargin < 9 || isempty(Censor0)
+    Censor0 = false;
+end
 
 b0 = b0(:);
 
@@ -10,199 +35,213 @@ b0(ExpB) = exp(b0(ExpB));
 numDistParam = 1*any(dist == [10,14,31]) + 2*any(dist == [0:2,5,11:13,15,16,18:20,23,32]) + 3*any(dist == [3,4,17]) + 4*any(dist == [6,21:22]);
 
 numX = size(X,2);
+n = size(bounds,1);
 
 if Spike
     bSpike = b0(numDistParam+1);
     if numX > 0 % Spike and X
         bDist0 = b0(1:numDistParam);
         bCovDist = b0(numDistParam+1+1:numDistParam*(1+numX)+1);
-        bDist(size(bounds,1),numDistParam) = 0;
+        bDist(n,numDistParam) = 0;
         for i = 1:numDistParam
             bDist(:,i) = bDist0(i) + X*bCovDist(numX*(i-1)+1:numX*i);
         end
         bCovSpike = b0(numDistParam*(1+numX)+1+1:(numDistParam+1)*(1+numX));
         pSpike = normcdf(bSpike+X*bCovSpike);
     else % Spike only
-        bDist = repmat(b0(1:numDistParam)',[size(bounds,1),1]); % distribution parameters
-        pSpike = repmat(normcdf(bSpike),[size(bounds,1),1]);
+        bDist = repmat(b0(1:numDistParam)',[n,1]); % distribution parameters
+        pSpike = repmat(normcdf(bSpike),[n,1]);
     end
 else
     if numX > 0 % X only
         bDist0 = b0(1:numDistParam);
         bCovDist = b0(numDistParam+1:numDistParam*(1+numX));
-        bDist(size(bounds,1),numDistParam) = 0;
+        bDist(n,numDistParam) = 0;
         for i = 1:numDistParam
             bDist(:,i) = bDist0(i) + X*bCovDist(numX*(i-1)+1:numX*i);
         end
     else % baseline distribution only
-        bDist = repmat(b0(1:numDistParam)',[size(bounds,1),1]); % distribution parameters
+        bDist = repmat(b0(1:numDistParam)',[n,1]); % distribution parameters
     end
-    pSpike(size(bounds,1),1) = 0;
+    pSpike = zeros(n,1);
 end
 
-[~,I] = min(abs(bounds),[],2);
-bounds_min = bounds(sub2ind(size(bounds),(1:size(bounds,1)).',I)); % lower of the absolute value of bounds  
+l = bounds(:,1);
+u = bounds(:,2);
+Exact = (l == u);
 
-switch dist
-    
-    % unbounded
-    case 0 % Normal % mu, sigma>0
-        dp = cdf('Normal',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ... % -eps is needed so that cdf effectively becomes P(X<x) instead of P(X<=x)
-            cdf('Normal',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Normal',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Normal',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Normal',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2)); % replace 0 cdf difference with pdf at lower absolute bound (if extreme bounds or exact x known)
-    case 1 % Logistic % mu, sigma>=0
-        dp = cdf('Logistic',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Logistic',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Logistic',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Logistic',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Logistic',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 2 % Extreme Value % mu, sigma>0
-        dp = cdf('Extreme Value',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Extreme Value',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Extreme Value',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Extreme Value',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Extreme Value',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 3 % Generalized Extreme Value % k, sigma>0, mu
-        dp = cdf('Generalized Extreme Value',bounds(:,2)-eps,bDist(:,1),bDist(:,2),bDist(:,3)) - ...
-            cdf('Generalized Extreme Value',bounds(:,1)-eps,bDist(:,1),bDist(:,2),bDist(:,3));% + ...
-%             pdf('Generalized Extreme Value',bounds(:,1),bDist(:,1),bDist(:,2),bDist(:,3)) - ...
-%             pdf('Generalized Extreme Value',bounds(:,2),bDist(:,1),bDist(:,2),bDist(:,3));
-        dp(dp==0) = pdf('Generalized Extreme Value',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2),bDist(dp==0,3));
-    case 4 % tLocationScale % mu, sigma>0, nu>0
-        dp = cdf('tLocationScale',bounds(:,2)-eps,bDist(:,1),bDist(:,2),bDist(:,3)) - ...
-            cdf('tLocationScale',bounds(:,1)-eps,bDist(:,1),bDist(:,2),bDist(:,3));% + ...
-%             pdf('tLocationScale',bounds(:,1),bDist(:,1),bDist(:,2),bDist(:,3)) - ...
-%             pdf('tLocationScale',bounds(:,2),bDist(:,1),bDist(:,2),bDist(:,3));
-        dp(dp==0) = pdf('tLocationScale',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2),bDist(dp==0,3));
-    case 5 % Uniform % min, max
-        dp = cdf('Uniform',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Uniform',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Uniform',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Uniform',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Uniform',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 6 % Johnson SU % gamma, delta>0, xi, sigma>0
-        dp = JohnsonCDF(bounds(:,2)-eps,bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SU') - ...
-            JohnsonCDF(bounds(:,1)-eps,bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SU');% + ...
-%             JohnsonPDF(bounds(:,1),bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SU') - ...
-%             JohnsonPDF(bounds(:,2),bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SU');
-        dp(dp==0) = JohnsonPDF(bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2),bDist(dp==0,3),bDist(dp==0,4),'SU');
-    case 10 % Exponential % mu>0
-        dp = cdf('Exponential',bounds(:,2)-eps,bDist(:,1)) - ...
-            cdf('Exponential',bounds(:,1)-eps,bDist(:,1));% + ...
-%             pdf('Exponential',bounds(:,1),bDist(:,1)) - ...
-%             pdf('Exponential',bounds(:,2),bDist(:,1));
-        dp(dp==0) = pdf('Exponential',bounds_min(dp==0,1),bDist(dp==0,1));
-    case 11 % Lognormal % mu, sigma>0
-        dp = cdf('Lognormal',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Lognormal',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Lognormal',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Lognormal',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Lognormal',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 12 % Loglogistic % mu>0, sigma>0
-        dp = cdf('Loglogistic',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Loglogistic',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Loglogistic',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Loglogistic',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Loglogistic',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));       
-    case 13 % Weibull % A>0, b0>0
-        dp = cdf('Weibull',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Weibull',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Weibull',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Weibull',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Weibull',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 14 % Rayleigh % b0>0
-        dp = cdf('Rayleigh',bounds(:,2)-eps,bDist(:,1)) - ...
-            cdf('Rayleigh',bounds(:,1)-eps,bDist(:,1));% + ...
-%             pdf('Rayleigh',bounds(:,1),bDist(:,1)) - ...
-%             pdf('Rayleigh',bounds(:,2),bDist(:,1));
-        dp(dp==0) = pdf('Rayleigh',bounds_min(dp==0,1),bDist(dp==0,1));
-    case 15 % Gamma % a>0, b>0
-        dp = cdf('Gamma',bounds(:,2),bDist(:,1)-eps,bDist(:,2)) - ...
-            cdf('Gamma',bounds(:,1),bDist(:,1)-eps,bDist(:,2));% + ...
-%             pdf('Gamma',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Gamma',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Gamma',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 16 % BirnbaumSaunders % beta>0, gamma>0
-        dp = cdf('BirnbaumSaunders',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('BirnbaumSaunders',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('BirnbaumSaunders',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('BirnbaumSaunders',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('BirnbaumSaunders',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 17 % Generalized Pareto % k, sigma>0, theta
-        dp = cdf('Generalized Pareto',bounds(:,2)-eps,bDist(:,1),bDist(:,2),bDist(:,3)) - ...
-            cdf('Generalized Pareto',bounds(:,1)-eps,bDist(:,1),bDist(:,2),bDist(:,3));% + ...
-%             pdf('Generalized Pareto',bounds(:,1),bDist(:,1),bDist(:,2),bDist(:,3)) - ...
-%             pdf('Generalized Pareto',bounds(:,2),bDist(:,1),bDist(:,2),bDist(:,3));
-        dp(dp==0) = pdf('Generalized Pareto',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2),bDist(dp==0,3));
-    case 18 % InverseGaussian % k>0, sigma>0
-        dp = cdf('InverseGaussian',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('InverseGaussian',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('InverseGaussian',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('InverseGaussian',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('InverseGaussian',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 19 % Nakagami % mu>=0.5, omega>0
-        dp = cdf('Nakagami',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Nakagami',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Nakagami',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Nakagami',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Nakagami',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 20 % Rician % s>=0, sigma>0
-        dp = cdf('Rician',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Rician',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Rician',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Rician',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Rician',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));
-    case 21 % Johnson SB % gamma, delta>0, mi, sigma>0               
-        dp = JohnsonCDF(bounds(:,2)-eps,bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SB') - ...
-            JohnsonCDF(bounds(:,1)-eps,bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SB');% + ...
-%             JohnsonPDF(bounds(:,1),bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SB') - ...
-%             JohnsonPDF(bounds(:,2),bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SB');
-        dp(dp==0) = JohnsonPDF(bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2),bDist(dp==0,3),bDist(dp==0,4),'SB');
-    case 22 % Johnson SL % gamma, delta>0, mi, sigma>0
-        dp = JohnsonCDF(bounds(:,2)-eps,bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SL') - ...
-            JohnsonCDF(bounds(:,1)-eps,bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SL');% + ...
-%             JohnsonPDF(bounds(:,1),bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SL') - ...
-%             JohnsonPDF(bounds(:,2),bDist(:,1),bDist(:,2),bDist(:,3),bDist(:,4),'SL');
-        dp(dp==0) = JohnsonPDF(bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2),bDist(dp==0,3),bDist(dp==0,4),'SL');
-    case 23 % Truncated normal % mu, sigma>0
-%         save tmp1
-        
-        dp = TruncNormCDF(bounds(:,2)-eps,bDist(:,1),bDist(:,2),0,Inf) - ... % -eps is needed so that cdf effectively becomes P(X<x) instead of P(X<=x)
-            TruncNormCDF(bounds(:,1)-eps,bDist(:,1),bDist(:,2),0,Inf);% + ...
-%             pdf('Normal',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Normal',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = TruncNormPDF(bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2),0,Inf); % replace 0 cdf difference with pdf at lower absolute bound (if extreme bounds or exact x known)
-        
-        % discrete
-    case 31 % Poisson % lambda>0
-        dp = cdf('Poisson',bounds(:,2)-eps,bDist(:,1)) - ...
-            cdf('Poisson',bounds(:,1)-eps,bDist(:,1));% + ...
-%             pdf('Poisson',bounds(:,1),bDist(:,1)) - ...
-%             pdf('Poisson',bounds(:,2),bDist(:,1));
-        dp(dp==0) = pdf('Poisson',bounds_min(dp==0,1),bDist(dp==0,1));
-    case 32 % Negative Binomial % R>0 and R is an integer, 0<P<1
-        dp = cdf('Negative Binomial',bounds(:,2)-eps,bDist(:,1),bDist(:,2)) - ...
-            cdf('Negative Binomial',bounds(:,1)-eps,bDist(:,1),bDist(:,2));% + ...
-%             pdf('Negative Binomial',bounds(:,1),bDist(:,1),bDist(:,2)) - ...
-%             pdf('Negative Binomial',bounds(:,2),bDist(:,1),bDist(:,2));
-        dp(dp==0) = pdf('Negative Binomial',bounds_min(dp==0,1),bDist(dp==0,1),bDist(dp==0,2));       
+Dens = false(n,1); % observations contributing a density
+if any(dist == [31,32]) % discrete: intervals [l, u) on the integers, P(ceil(l) <= WTP <= ceil(u)-1); exact y: pmf(y)
+    dp = DistCDF(dist,ceil(u)-1,bDist) - DistCDF(dist,ceil(l)-1,bDist);
+    if any(Exact)
+        dp(Exact) = DistCDF(dist,floor(u(Exact)),bDist(Exact,:)) - DistCDF(dist,ceil(u(Exact))-1,bDist(Exact,:)); % 0 for non-integer y
+    end
+    Hit0 = (~Exact & (l <= 0) & (u > 0)) | (Exact & (u == 0)); % 0 in [l, u), or an exact zero
+else % continuous: intervals [l, u)
+    dp = zeros(n,1);
+    Fu = DistCDF(dist,u,bDist);
+    Fl = DistCDF(dist,l,bDist);
+    Zero0 = Exact & (u == 0) & (Spike || Censor0); % exact zero in a model with a mass at 0: a probability, not a density
+    if Censor0 % observed WTP = max(WTP*,0): P(observed WTP < t) = 0 for t <= 0, F(t) for t > 0
+        F0 = Fu(Zero0); % F(0) for the exact zeros
+        Fu(u <= 0) = 0;
+        Fl(l <= 0) = 0;
+    end
+    dp(~Exact) = Fu(~Exact) - Fl(~Exact);
+    Dens = Exact & ~Zero0;
+    if any(Dens)
+        dp(Dens) = DistPDF(dist,u(Dens),bDist(Dens,:));
+    end
+    if Censor0
+        dp(Zero0) = F0; % P(WTP* <= 0) = F(0)
+    else
+        dp(Zero0) = 0; % zeros only from the spike
+    end
+    Hit0 = (~Exact & (l <= 0) & (u > 0)) | (Exact & (u == 0)); % 0 in [l, u), or an exact zero
 end
 
-% dp(dp == Inf) = 1 - eps;
-
-p = (1-pSpike).*dp; % scale down to allow for the probability of spike
-I0 = ((bounds(:,1) == 0 & bounds(:,2) == 0) | (bounds(:,1) <= 0 & bounds(:,2) > 0));
-p(I0) = p(I0) + pSpike(I0); % add spike probability to observations with 0 in bounds
+p = (1-pSpike).*dp + pSpike.*Hit0; % scale down to allow for the probability of spike; add it where 0 is in the interval
 
 if RealMin == 0
     f = log(p).*weights;
 else
-    p(p > 1) = 1;
+    p(p > 1 & ~Dens) = 1; % probabilities (not densities) capped at 1
     f = log(max(p,eps)).*weights;
 % f = log(max(p,realmin)).*weights;
 end
 
+end
 
 
+function F = DistCDF(dist,x,P)
+% CDF of the latent WTP at x (n x 1) for parameters P (n x numDistParam)
+switch dist
+    case 0 % Normal % mu, sigma>0
+        F = cdf('Normal',x,P(:,1),P(:,2));
+    case 1 % Logistic % mu, sigma>0
+        F = cdf('Logistic',x,P(:,1),P(:,2));
+    case 2 % Extreme Value % mu, sigma>0
+        F = cdf('Extreme Value',x,P(:,1),P(:,2));
+    case 3 % Generalized Extreme Value % k, sigma>0, mu
+        F = cdf('Generalized Extreme Value',x,P(:,1),P(:,2),P(:,3));
+    case 4 % tLocationScale % mu, sigma>0, nu>0
+        F = cdf('tLocationScale',x,P(:,1),P(:,2),P(:,3));
+    case 5 % Uniform % min, max
+        F = cdf('Uniform',x,P(:,1),P(:,2));
+    case 6 % Johnson SU % gamma, delta>0, xi, lambda>0
+        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SU');
+    case 10 % Exponential % mu>0
+        F = cdf('Exponential',x,P(:,1));
+    case 11 % Lognormal % mu, sigma>0
+        F = cdf('Lognormal',x,P(:,1),P(:,2));
+    case 12 % Loglogistic % mu>0, sigma>0
+        F = cdf('Loglogistic',x,P(:,1),P(:,2));
+    case 13 % Weibull % A>0, B>0
+        F = cdf('Weibull',x,P(:,1),P(:,2));
+    case 14 % Rayleigh % B>0
+        F = cdf('Rayleigh',x,P(:,1));
+    case 15 % Gamma % a>0, b>0
+        F = cdf('Gamma',x,P(:,1),P(:,2));
+    case 16 % BirnbaumSaunders % beta>0, gamma>0
+        F = cdf('BirnbaumSaunders',x,P(:,1),P(:,2));
+    case 17 % Generalized Pareto % k, sigma>0, theta
+        F = cdf('Generalized Pareto',x,P(:,1),P(:,2),P(:,3));
+    case 18 % InverseGaussian % mu>0, lambda>0 (cdf('InverseGaussian',...) does not accept vectors of parameters)
+        F = InvGaussCDF(x,P(:,1),P(:,2));
+    case 19 % Nakagami % mu>=0.5, omega>0
+        F = cdf('Nakagami',x,P(:,1),P(:,2));
+    case 20 % Rician % s>=0, sigma>0
+        F = cdf('Rician',x,P(:,1),P(:,2));
+    case 21 % Johnson SB % gamma, delta>0, xi, lambda>0
+        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SB');
+    case 22 % Johnson SL % gamma, delta>0, xi, lambda>0
+        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SL');
+    case 23 % Truncated normal (truncated to [0, Inf)) % mu, sigma>0
+        F = TruncNormCDF(x,P(:,1),P(:,2),0,Inf);
+    case 31 % Poisson % lambda>0
+        F = cdf('Poisson',x,P(:,1));
+    case 32 % Negative Binomial % R>0, 0<P<1
+        F = cdf('Negative Binomial',x,P(:,1),P(:,2));
+end
+F = F(:);
+end
+
+
+function d = DistPDF(dist,x,P)
+% density (pmf for discrete distributions) of the latent WTP at x (n x 1) for parameters P (n x numDistParam)
+switch dist
+    case 0
+        d = pdf('Normal',x,P(:,1),P(:,2));
+    case 1
+        d = pdf('Logistic',x,P(:,1),P(:,2));
+    case 2
+        d = pdf('Extreme Value',x,P(:,1),P(:,2));
+    case 3
+        d = pdf('Generalized Extreme Value',x,P(:,1),P(:,2),P(:,3));
+    case 4
+        d = pdf('tLocationScale',x,P(:,1),P(:,2),P(:,3));
+    case 5
+        d = pdf('Uniform',x,P(:,1),P(:,2));
+    case 6
+        d = JohnsonPDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SU');
+    case 10
+        d = pdf('Exponential',x,P(:,1));
+    case 11
+        d = pdf('Lognormal',x,P(:,1),P(:,2));
+    case 12
+        d = pdf('Loglogistic',x,P(:,1),P(:,2));
+    case 13
+        d = pdf('Weibull',x,P(:,1),P(:,2));
+    case 14
+        d = pdf('Rayleigh',x,P(:,1));
+    case 15
+        d = pdf('Gamma',x,P(:,1),P(:,2));
+    case 16
+        d = pdf('BirnbaumSaunders',x,P(:,1),P(:,2));
+    case 17
+        d = pdf('Generalized Pareto',x,P(:,1),P(:,2),P(:,3));
+    case 18
+        d = InvGaussPDF(x,P(:,1),P(:,2));
+    case 19
+        d = pdf('Nakagami',x,P(:,1),P(:,2));
+    case 20
+        d = pdf('Rician',x,P(:,1),P(:,2));
+    case 21
+        d = JohnsonPDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SB');
+    case 22
+        d = JohnsonPDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SL');
+    case 23
+        d = TruncNormPDF(x,P(:,1),P(:,2),0,Inf);
+    case 31
+        d = pdf('Poisson',x,P(:,1));
+    case 32
+        d = pdf('Negative Binomial',x,P(:,1),P(:,2));
+end
+d = d(:);
+end
+
+
+function F = InvGaussCDF(x,mu,lambda)
+% CDF of the inverse Gaussian distribution (MATLAB parameterisation: mean mu, shape lambda), elementwise:
+% Phi(sqrt(lambda/x)*(x/mu - 1)) + exp(2*lambda/mu)*Phi(-sqrt(lambda/x)*(x/mu + 1)), the second term in logs
+x = x(:); mu = mu(:).*ones(size(x)); lambda = lambda(:).*ones(size(x));
+F = zeros(size(x));
+I = x > 0 & isfinite(x) & mu > 0 & lambda > 0;
+r = sqrt(lambda(I)./x(I));
+t2 = r.*(x(I)./mu(I) + 1); % >= 0
+logPhiNeg = log(0.5*erfcx(t2/sqrt(2))) - t2.^2/2; % log(Phi(-t2)), accurate for large t2
+F(I) = normcdf(r.*(x(I)./mu(I) - 1)) + exp(2*lambda(I)./mu(I) + logPhiNeg);
+F(x == Inf) = 1;
+F = min(max(F,0),1);
+F(~(mu > 0 & lambda > 0)) = NaN; % invalid parameters (as MATLAB's cdf)
+end
+
+
+function d = InvGaussPDF(x,mu,lambda)
+% density of the inverse Gaussian distribution (mean mu, shape lambda), elementwise
+x = x(:); mu = mu(:).*ones(size(x)); lambda = lambda(:).*ones(size(x));
+d = zeros(size(x));
+I = x > 0 & isfinite(x);
+d(I) = sqrt(lambda(I)./(2*pi*x(I).^3)).*exp(-lambda(I).*(x(I)-mu(I)).^2./(2*mu(I).^2.*x(I)));
+d(~(mu > 0 & lambda > 0)) = NaN; % invalid parameters (as MATLAB's pdf)
+end

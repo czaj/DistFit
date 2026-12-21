@@ -4,7 +4,9 @@ function Results = DistFit(INPUT,varargin)
 %% check no. of inputs
 cprintf('\n\n')
 if nargin < 1
-    error('Too few input arguments for DistFit(INPUT,dist,b0,EstimOpt)')
+    error('Too few input arguments for DistFit(INPUT,dist,b0)')
+elseif nargin > 3
+    error('Too many input arguments for DistFit(INPUT,dist,b0)')
 elseif nargin == 1
     dist = [];
     b0 = [];
@@ -28,22 +30,38 @@ elseif ~any(dist == [0:6,10:23,31:32])
     error('Unsupported distribution type')
 end
 
+% Mass at 0 - two independent switches:
+% INPUT.Spike = 1   - zero inflation: with probability p (probit, with covariates if X is given) WTP = 0
+% INPUT.Censor0 = 1 - censoring at 0: observed WTP = max(WTP*,0), so P(WTP = 0) includes F(0) (Kristrom 1997, Tobit);
+%                     distributions defined on the whole real line only (dist = 0-6)
+% INPUT.Spike = 2   - shorthand for INPUT.Spike = 0 with INPUT.Censor0 = 1
 if ~isfield(INPUT,'Spike') || isempty(INPUT.Spike)
     INPUT.Spike = false;
 end
-SpikeCens = false; % INPUT.Spike = 2: spike at 0 by censoring the distribution at 0 (Kristrom 1997), no additional parameter
-if ~islogical(INPUT.Spike)
-    if any(INPUT.Spike == [0,1])
-        INPUT.Spike = (INPUT.Spike==1);
-    elseif isscalar(INPUT.Spike) && INPUT.Spike == 2
-        if ~any(dist == 0:6)
-            error('INPUT.Spike = 2 (spike at 0 by censoring) requires a distribution defined on the whole real line (dist = 0-6)')
-        end
-        SpikeCens = true;
-        INPUT.Spike = false; % no separate spike parameter - the probability of 0 is F(0)
-    else
-        error('INPUT.Spike value not logical')
+if ~isfield(INPUT,'Censor0') || isempty(INPUT.Censor0)
+    Censor0Given = false;
+    INPUT.Censor0 = false;
+else
+    Censor0Given = true;
+end
+if ~isscalar(INPUT.Spike) || ~any(double(INPUT.Spike) == [0,1,2])
+    error('INPUT.Spike must be 0 (no spike), 1 (zero inflation) or 2 (censoring at 0, same as INPUT.Censor0 = 1)')
+end
+if ~isscalar(INPUT.Censor0) || ~any(double(INPUT.Censor0) == [0,1])
+    error('INPUT.Censor0 must be 0 or 1')
+end
+if double(INPUT.Spike) == 2
+    if Censor0Given && double(INPUT.Censor0) == 0
+        error('INPUT.Spike = 2 means censoring at 0 without zero inflation - it cannot be combined with INPUT.Censor0 = 0')
     end
+    INPUT.Spike = false;
+    INPUT.Censor0 = true;
+else
+    INPUT.Spike = (double(INPUT.Spike) == 1);
+    INPUT.Censor0 = (double(INPUT.Censor0) == 1);
+end
+if INPUT.Censor0 && ~any(dist == 0:6)
+    error('Censoring at 0 (INPUT.Censor0 = 1 or INPUT.Spike = 2) requires a distribution defined on the whole real line (dist = 0-6)')
 end
 if ~isfield(INPUT,'SimStats') || isempty(INPUT.SimStats)
     INPUT.SimStats = false;
@@ -58,7 +76,7 @@ end
 if ~isfield(INPUT,'HessEstFix') || isempty(INPUT.HessEstFix)
     INPUT.HessEstFix = 3;
 elseif all(INPUT.HessEstFix ~= 0:3)
-    error('Incorrect INPUT.HessEstFix setting - available options are: 0 - retained from optimization, 1 - BHHH based, 2 - numerical high-precision Jacobian based, 3 - numerical Hessian based')
+    error('Incorrect INPUT.HessEstFix setting - available options are: 0 - retained from optimization, 1 - BHHH (finite-difference Jacobian), 2 - BHHH (high-precision numerical Jacobian), 3 - observed Hessian (numerical)')
 end
 if ~isfield(INPUT,'RealMin') || isempty(INPUT.RealMin) || ~any([0,1] == INPUT.RealMin)
     INPUT.RealMin = 1;
@@ -86,8 +104,21 @@ elseif any(INPUT.bounds(:,1) > INPUT.bounds(:,2))
     %     INPUT.bounds(:,2) = max(INPUT.bounds,[],2);
 end
 
-if any(dist == [10:21,31:32]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0) || (INPUT.Spike && any(INPUT.bounds(:,2) < 0)))
+% intervals are [l, u): l is paid, u is not; l == u is an exact value; [0 0] is WTP = 0
+Exact_tmp = INPUT.bounds(:,1) == INPUT.bounds(:,2);
+if INPUT.Censor0 && any((Exact_tmp & INPUT.bounds(:,2) < 0) | (~Exact_tmp & INPUT.bounds(:,2) <= 0))
+    error('With censoring at 0 (INPUT.Censor0 = 1 or INPUT.Spike = 2) WTP cannot be negative - some observations are below 0 (exact values < 0 or intervals [l, u) with u <= 0)')
+end
+if (INPUT.Spike || INPUT.Censor0) && ~any((Exact_tmp & INPUT.bounds(:,2) == 0) | (~Exact_tmp & INPUT.bounds(:,1) <= 0 & INPUT.bounds(:,2) > 0))
+    cprintf(rgb('DarkOrange'), 'WARNING: The model has a mass at 0 (Spike or Censor0), but no observation includes WTP = 0 - code zeros as [0 0], or as intervals [l, u) with l <= 0 < u \n')
+end
+
+if any(dist == [10:21,23,31:32]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0) || (INPUT.Spike && any(INPUT.bounds(:,2) < 0)))
     cprintf(rgb('DarkOrange'), 'WARNING: Data contains observations not consistent with the distribution type (upper bound = zero or negative) \n')
+end
+
+if any(dist == [31,32]) && any(INPUT.bounds(isfinite(INPUT.bounds)) ~= round(INPUT.bounds(isfinite(INPUT.bounds))))
+    cprintf(rgb('DarkOrange'), 'WARNING: Non-integer bounds with a discrete distribution - [l, u) is read as the integers from ceil(l) to ceil(u)-1 \n')
 end
 
 % if any(dist == [31:32]) && ~isinteger(INPUT.bounds(isfinite(INPUT.bounds))) % also 32?
@@ -105,23 +136,7 @@ end
 %     INPUT.bounds(INPUT.bounds(:,1)==-Inf,1) = min([INPUT.bounds(isfinite(INPUT.bounds));0]);
 %     INPUT.bounds(:,2) = max(INPUT.bounds,[],2);
 % end
-if dist == 21 && any(INPUT.bounds(:,2) == Inf)
-    cprintf(rgb('DarkOrange'), 'WARNING: Inf upper bounds not consistent with Johnson SB distribution - censoring to maximum finite bound\n')
-    INPUT.bounds(INPUT.bounds(:,2)==Inf,2) = max(INPUT.bounds(isfinite(INPUT.bounds)));
-    %    INPUT.bounds(:,1) = min(INPUT.bounds,[],2);
-end
-if dist == 5 && any(INPUT.bounds(:,2) == Inf)
-    cprintf(rgb('DarkOrange'), 'WARNING: Inf upper bounds not consistent with Uniform distribution - censoring to maximum finite bound\n')
-    INPUT.bounds(INPUT.bounds(:,2)==Inf,2) = max(INPUT.bounds(isfinite(INPUT.bounds)));
-%    INPUT.bounds(:,1) = min(INPUT.bounds,[],2);
-end
-
-if SpikeCens % observed WTP = max(WTP*,0): an observation with upper bound 0 contributes P(WTP* <= 0) = F(0)
-    if any(INPUT.bounds(:,2) < 0)
-        cprintf(rgb('DarkOrange'), 'WARNING: Data contains observations with negative upper bounds, not consistent with WTP censored at 0 \n')
-    end
-    INPUT.bounds(INPUT.bounds(:,2) == 0,1) = -Inf;
-end
+% Uniform and Johnson SB: observations with upper bound Inf (WTP > l) are kept - the support only has to reach above l
 
 
 % this is temporary:
@@ -144,7 +159,7 @@ else
     disp('Observations are weighted')
 end
 
-if ~isfield(INPUT,'X')
+if ~isfield(INPUT,'X') || isempty(INPUT.X)
     INPUT.X = zeros(size(INPUT.bounds,1),0);
 elseif size(INPUT.X,1) ~= size(INPUT.bounds,1)
     error('Inconsistent size of bounds and explanatory variables (X)')
@@ -182,10 +197,17 @@ numB = (numDistParam + INPUT.Spike) * (1 + numX);
 
 if ~isfield(INPUT,'BActive') || isempty(INPUT.BActive) % 1 - parameter estimated, 0 - parameter fixed at its starting value (b0)
     INPUT.BActive = true(numB,1);
+    if dist == 22 % Johnson SL: gamma and lambda enter only through gamma - delta*log(lambda) - lambda (and its covariates) fixed at the starting value (1)
+        INPUT.BActive(4) = false;
+        INPUT.BActive(numDistParam+INPUT.Spike+3*numX+1:numDistParam+INPUT.Spike+4*numX) = false;
+    end
 elseif numel(INPUT.BActive) ~= numB
     error(['Length of INPUT.BActive (',num2str(numel(INPUT.BActive)),') not consistent with the number of model parameters (',num2str(numB),')'])
 else
     INPUT.BActive = INPUT.BActive(:) ~= 0;
+    if dist == 22 && INPUT.BActive(4)
+        cprintf(rgb('DarkOrange'), 'WARNING: Johnson SL parameters gamma and lambda are not separately identified - consider fixing lambda (INPUT.BActive(4) = 0) \n')
+    end
 end
 numBActive = sum(INPUT.BActive);
 
@@ -202,13 +224,11 @@ if exist('b0','var') && ~isempty(b0)
 end
 
 if INPUT.Spike
-    % if all(INPUT.bounds(:,1) == INPUT.bounds(:,2)) % DistFit used for OE questions data (lower bound = upper bound)
-    if all(INPUT.bounds(~any(isinf(INPUT.bounds),2),1) == INPUT.bounds(~any(isinf(INPUT.bounds),2),2)) % DistFit used for OE questions data (lower bound = upper bound)        
-        bounds_tmp = INPUT.bounds(INPUT.bounds(:,1)~=0,:);
-    else        
-        bounds_tmp = INPUT.bounds(INPUT.bounds(:,1)~=INPUT.bounds(:,2)~=0,:);
-    end
-    pSpike = norminv(max(1 - size(bounds_tmp,1)./size(INPUT.bounds,1),0.1),0,1);
+    % starting values: the distribution is fitted to observations other than exact zeros [0 0];
+    % the spike starts at the share of these zeros (at least 0.1)
+    Zero_tmp = INPUT.bounds(:,1) == 0 & INPUT.bounds(:,2) == 0;
+    bounds_tmp = INPUT.bounds(~Zero_tmp,:);
+    pSpike = min(norminv(max(mean(Zero_tmp),0.1),0,1),7); % within the bounds of the spike index (+-8)
 else
     bounds_tmp = INPUT.bounds;
     pSpike = [];
@@ -289,9 +309,15 @@ if ~exist('b0','var') || isempty(b0)
             % b0 = [skewness(midpoint,0),kurtosis(midpoint,0),mean(midpoint),std(midpoint)];
             % pd = f_johnson_fit(midpoint);
             % b0 = pd.coef;
-            b0 = [0,1,min(INPUT.bounds(:))-eps,max(INPUT.bounds(:)) - min(INPUT.bounds(:))+eps]; % gamma, delta, mi, sigma
+            % support (xi, xi+lambda) strictly containing all finite bounds
+            Fin_tmp = INPUT.bounds(isfinite(INPUT.bounds));
+            Range_tmp = max(max(Fin_tmp) - min(Fin_tmp),1);
+            b0 = [0,1,min(Fin_tmp)-0.05*Range_tmp,1.1*Range_tmp]; % gamma, delta, xi, lambda
         case 22 % Johnson SL
-            b0 = [1,2,min(INPUT.bounds(:))-eps,max(INPUT.bounds(isfinite(INPUT.bounds(:)))) - min(INPUT.bounds(:))+eps]; % gamma, delta, mi, sigma
+            % support (xi, Inf) strictly containing all finite bounds; lambda = 1 (not identified jointly with gamma)
+            Fin_tmp = INPUT.bounds(isfinite(INPUT.bounds));
+            Range_tmp = max(max(Fin_tmp) - min(Fin_tmp),1);
+            b0 = [1-2*log(Range_tmp),2,min(Fin_tmp)-0.05*Range_tmp,1]; % gamma, delta, xi, lambda
 %             b0 = [0.5,0.5,0,50];
             % case x % Burr
             % pd = fitdist(midpoint,'Burr','Options',OptimOptFit); % Error - Parto distribution fits better
@@ -345,43 +371,35 @@ end
 %     % OptimOpt.Display = 'iter-detailed';
 % end
 
-if ~isfield(INPUT,'Algorithm') || isempty(INPUT.Algorithm) || ~any(strfind(['interior-point','sqp','active-set','trust-region-reflective','search'],INPUT.Algorithm))
+if ~isfield(INPUT,'Algorithm') || isempty(INPUT.Algorithm) || ~ischar(INPUT.Algorithm) || ~ismember(INPUT.Algorithm,{'interior-point','sqp','active-set','trust-region-reflective','search'})
+    if isfield(INPUT,'Algorithm') && ~isempty(INPUT.Algorithm)
+        cprintf(rgb('DarkOrange'), 'WARNING: Unknown INPUT.Algorithm - using the default \n')
+    end
     if any(dist == [21,22])
         INPUT.Algorithm = 'sqp';%'interior-point'; %'sqp'; 'active-set'; 'trust-region-reflective';
     else
         INPUT.Algorithm = 'interior-point'; %'sqp'; 'active-set'; 'trust-region-reflective';
     end
 end
-    
+
+if isequal(INPUT.Algorithm,'search') % fminsearch options (also when INPUT.OptimOpt is given)
+    options_tmp = optimset('MaxFunEvals',1e5,'MaxIter',1e4,'TolFun',1e-12,'TolX',1e-12,'OutputFcn',@outputf);
+    if isfield(INPUT,'MaxIter')
+        options_tmp.MaxIter = INPUT.MaxIter;
+    end
+end
 
 if ~isfield(INPUT,'OptimOpt') || isempty(INPUT.OptimOpt)
     INPUT.OptimOpt = optimoptions('fmincon');
-    if isfield(INPUT,'Algorithm') && ~isempty(INPUT.Algorithm) && any(strfind(['interior-point','sqp','active-set','trust-region-reflective','search'],INPUT.Algorithm))
-        if isequal(INPUT.Algorithm,'interior-point')
-            INPUT.OptimOpt.Algorithm = 'interior-point';
-        elseif isequal(INPUT.Algorithm,'sqp')
-            INPUT.OptimOpt.Algorithm = 'sqp';
-        elseif isequal(INPUT.Algorithm,'active-set')
-            INPUT.OptimOpt.Algorithm = 'active-set';
-        elseif isequal(INPUT.Algorithm,'trust-region-reflective')
-            INPUT.OptimOpt.Algorithm = 'trust-region-reflective';
-        elseif isequal(INPUT.Algorithm,'search')
-            options_tmp = optimset('MaxFunEvals',1e5,'MaxIter',1e4,'TolFun',1e-12,'TolX',1e-12,'OutputFcn',@outputf);
-            if isfield(INPUT,'MaxIter')
-                options_tmp.MaxIter = INPUT.MaxIter; 
-            end
-        else
-            error('Incorrectly specified optimization algorithm'); 
-        end
+    if ~isequal(INPUT.Algorithm,'search')
+        INPUT.OptimOpt.Algorithm = INPUT.Algorithm;
+    elseif any(dist == [21,22])
+        INPUT.OptimOpt.Algorithm = 'sqp';
     else
-        if any(dist == [21,22])
-            INPUT.OptimOpt.Algorithm = 'sqp';%'interior-point'; %'sqp'; 'active-set'; 'trust-region-reflective';
-        else
-            INPUT.OptimOpt.Algorithm = 'interior-point'; %'sqp'; 'active-set'; 'trust-region-reflective';
-        end
-    end    
+        INPUT.OptimOpt.Algorithm = 'interior-point';
+    end
     if isfield(INPUT,'MaxIter')
-        INPUT.OptimOpt.MaxIter = INPUT.MaxIter; 
+        INPUT.OptimOpt.MaxIter = INPUT.MaxIter;
     else
         INPUT.OptimOpt.MaxIter = 1e3; % Maximum number of iterations allowed (500)
     end
@@ -390,13 +408,8 @@ if ~isfield(INPUT,'OptimOpt') || isempty(INPUT.OptimOpt)
     INPUT.OptimOpt.FinDiffType = 'central'; % ('forward')
     INPUT.OptimOpt.TolFun = 1e-12;
     INPUT.OptimOpt.TolX = 1e-12;
-
-    INPUT.OptimalityTolerance = 1e-8;
-    INPUT.StepTolerance = 1e-8;
-    INPUT.FunctionTolerance = 1e-8;
-
     INPUT.OptimOpt.OutputFcn = @outputf;
-    % OptimOpt.Display = 'iter-detailed';    
+    % OptimOpt.Display = 'iter-detailed';
 end
 
 
@@ -425,44 +438,30 @@ Distributions = {...
     20 'Rician'; ...
     21 'Johnson_SB'; ...
     22 'Johnson_SL'; ...
-    
+    23 'Truncated_Normal'; ...
+
     31 'Poisson'; ...
     32 'Negative_Binomial'};
 
 cprintf('Fitting ')
 cprintf('*blue',[Distributions{[Distributions{:,1}]==dist,2},' '])
 cprintf('distribution')
+Spec_tmp = {};
 if INPUT.Spike
-    if numX>0
-        cprintf(' with ')
-        cprintf('*blue','spike ')
-        cprintf('density at 0 and ')
-        cprintf('*blue',[num2str(numX),' '])
-        cprintf('covariate(s) of distribution parameters.\n\n')
-    else
-        cprintf(' with ')
-        cprintf('*blue','spike ')
-        cprintf('density at 0.\n\n')
-    end
-elseif SpikeCens
-    cprintf(' with ')
-    cprintf('*blue','spike ')
-    cprintf('at 0 by censoring, P(WTP = 0) = F(0)')
-    if numX>0
-        cprintf(', and ')
-        cprintf('*blue',[num2str(numX),' '])
-        cprintf('covariate(s) of distribution parameters.\n\n')
-    else
-        cprintf('.\n\n')
-    end
+    Spec_tmp{end+1} = 'spike at 0 (zero inflation)';
+end
+if INPUT.Censor0
+    Spec_tmp{end+1} = 'censoring at 0 (observed WTP = max(WTP*,0))';
+end
+if numX > 0
+    Spec_tmp{end+1} = [num2str(numX),' covariate(s) of distribution parameters'];
+end
+if isempty(Spec_tmp)
+    cprintf('.\n\n')
 else
-    if numX>0
-        cprintf(' with ')
-        cprintf('*blue',[num2str(numX),' '])
-        cprintf('covariate(s) of distribution parameters.\n\n')
-    else
-        cprintf('.\n\n')
-    end
+    cprintf(' with ')
+    cprintf('*blue',strjoin(Spec_tmp,', '))
+    cprintf('.\n\n')
 end
 if numBActive < numB
     cprintf(['Parameters fixed at their starting values (INPUT.BActive = 0): ',num2str(numB-numBActive),' out of ',num2str(numB),'.\n\n'])
@@ -472,6 +471,15 @@ end
 
 %% Specify constraints
 
+% Constraints are linear in the distribution parameters of each observation, theta_i = b_const + X_i*b_cov:
+% A*b <= C, with the columns of A ordered as b (distribution parameters, spike, covariates of each distribution
+% parameter, covariates of the spike). Support constraints refer to the lower bound of each observation; for an
+% observation with lower bound -Inf (left-open interval) the upper bound is used instead, i.e. the support only has
+% to start below it.
+LBc = INPUT.bounds(:,1);
+LBc(LBc == -Inf) = INPUT.bounds(LBc == -Inf,2);
+UBc = INPUT.bounds(:,2); % likewise, for an observation with upper bound Inf the support only has to end above the lower bound
+UBc(UBc == Inf) = INPUT.bounds(UBc == Inf,1);
 
 switch dist
     
@@ -499,20 +507,13 @@ switch dist
             INPUT.X, zeros(size(INPUT.bounds,1),numX), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];
         A = [A; -[zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
-        C = [INPUT.bounds(:,1); ...
-            INPUT.bounds(:,2)];
-    case 6 % Johnson SU: gamma, delta>0, mi, sigma>0;
-        if INPUT.ExpB(2) && INPUT.ExpB(4)
-            A = [zeros(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),2), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
-                zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*2), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];        
-            A = -[A; [zeros(size(INPUT.bounds,1),3), zeros(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
-                zeros(size(INPUT.bounds,1),numX*3), INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];       
-        else % other possibilities are ignored for now 
-            A = [zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),2), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
-                zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*2), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];        
-            A = -[A; [zeros(size(INPUT.bounds,1),3), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
-                zeros(size(INPUT.bounds,1),numX*3), INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
-        end
+        C = [LBc; ... % min <= lower bound
+            -UBc]; % max >= upper bound
+    case 6 % Johnson SU: gamma, delta>0, mi, sigma>0; (ExpB is handled below by nonlinear constraints)
+        A = [zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),2), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
+            zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*2), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];
+        A = -[A; [zeros(size(INPUT.bounds,1),3), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
+            zeros(size(INPUT.bounds,1),numX*3), INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
         C = zeros(2*size(INPUT.bounds,1),1);
     case {10,14,31} % Exponential: mu>0; Rayleigh: b0>0; Poisson: lambda>0
         A = -[ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
@@ -534,16 +535,16 @@ switch dist
         A = -[A; [zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
         C = [-0.5*ones(size(INPUT.bounds,1),1); zeros(size(INPUT.bounds,1),1)];
-    case 21 % Johnson SB: gamma, delta>0, mi<lbound, x-mi<sigma
+    case 21 % Johnson SB: gamma, delta>0, xi <= lower bound, xi + lambda >= upper bound (support (xi, xi+lambda))
         A = -[zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),2), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*2), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];
         A = [A; [zeros(size(INPUT.bounds,1),2), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX*2), INPUT.X, zeros(size(INPUT.bounds,1),numX), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
-        A = [A; [zeros(size(INPUT.bounds,1),3), -ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
-            zeros(size(INPUT.bounds,1),numX*3), -INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
+        A = [A; -[zeros(size(INPUT.bounds,1),2), ones(size(INPUT.bounds,1),2), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
+            zeros(size(INPUT.bounds,1),numX*2), INPUT.X, INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
         C = [zeros(size(INPUT.bounds,1),1);...
-            INPUT.bounds(:,1);...
-            -INPUT.bounds(:,2)+INPUT.bounds(:,1)];
+            LBc;...
+            -UBc];
     case 22 % Johnson SL: gamma, delta>0, mi<lbound, sigma>0
         A = -[zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),2), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*2), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];
@@ -552,10 +553,8 @@ switch dist
         A = [A; [zeros(size(INPUT.bounds,1),3), -ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX*3), -INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
         C = [zeros(size(INPUT.bounds,1),1);...
-            INPUT.bounds(:,1);...
+            LBc;...
             zeros(size(INPUT.bounds,1),1)];
-% A = [];
-% C = [];
     case 32 % Negative Binomial % R>0 and R is an integer, 0<P<1
         A = [ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             INPUT.X, zeros(size(INPUT.bounds,1),numX), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];
@@ -566,12 +565,39 @@ switch dist
         C = [zeros(2*size(INPUT.bounds,1),1);ones(size(INPUT.bounds,1),1)];
 end
 
+% spike index (probit) kept within [-8, 8] for each observation (spike probability between 6e-16 and 1 - 6e-16):
+% outside this range its gradient vanishes and the optimizer cannot return
+if INPUT.Spike
+    ASpike_tmp = [zeros(size(INPUT.bounds,1),numDistParam), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),numDistParam*numX), INPUT.X];
+    A = [A; ASpike_tmp; -ASpike_tmp];
+    C = [C; 8*ones(2*size(INPUT.bounds,1),1)];
+end
+
+% constraints that can never bind (C = Inf) are dropped
+Keep_tmp = C < Inf;
+A = A(Keep_tmp,:);
+C = C(Keep_tmp);
+
+% INPUT.ExpB: a parameter with ExpB = 1 enters the model as exp(b), so a constraint involving it is nonlinear in b:
+% A*b_e <= C, where b_e is b with exp() applied to these parameters; such rows are passed to fmincon as nonlinear constraints
+NonLin_tmp = any(A(:,INPUT.ExpB(:)) ~= 0,2);
+Anl = A(NonLin_tmp,:);
+Cnl = C(NonLin_tmp);
+A = A(~NonLin_tmp,:);
+C = C(~NonLin_tmp);
+
 % optimize over active parameters only (INPUT.BActive); the fixed ones enter the constraints at their values in b0
 bFix = b0(:);
 bFix = reshape(bFix(~INPUT.BActive),[],1); % column also when b0 is a scalar: b0(false) is 0x0, and C - A(:,[])*[] would be n x 0
 C = C - A(:,~INPUT.BActive)*bFix;
 A = A(:,INPUT.BActive);
-LLfun = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive));
+if any(NonLin_tmp)
+    nonlcon = @(b) NonLinCon(b,Anl,Cnl,b0,INPUT.BActive,INPUT.ExpB);
+else
+    nonlcon = [];
+end
+LLfun = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive),INPUT.Censor0);
+Results.b0 = b0(:); % starting values (full parameter vector; fixed parameters stay at these values)
 
 
 % save tmp0
@@ -587,8 +613,12 @@ if  isfield(INPUT,'Algorithm') && ~isempty(INPUT.Algorithm) && isequal(INPUT.Alg
 
 else
     
-    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LLfun(b)), b0(INPUT.BActive),A,C,[],[],[],[],[],INPUT.OptimOpt);
+    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LLfun(b)), b0(INPUT.BActive),A,C,[],[],[],[],nonlcon,INPUT.OptimOpt);
 
+end
+
+if Results.flag <= 0
+    cprintf(rgb('DarkOrange'), ['WARNING: The optimizer stopped without convergence (exit flag ',num2str(Results.flag),') - check the results, consider increasing INPUT.MaxIter or changing the starting values \n'])
 end
 
 % -sum(LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT, dist,INPUT.Spike,b0))
@@ -602,15 +632,27 @@ end
 Results.beta = Results.beta(:); % active parameters only (until the covariance matrix is computed)
 Results.fval = -Results.fval;
 Results.RealMin = INPUT.RealMin;
-Results.SpikeCensored = SpikeCens;
+Results.Spike = INPUT.Spike; % zero inflation
+Results.Censor0 = INPUT.Censor0; % censoring at 0
+Results.SpikeCensored = INPUT.Censor0; % kept for compatibility (INPUT.Spike = 2)
 Results.BActive = INPUT.BActive;
+
+% Covariance matrix of the estimates (inverse of Results.hess):
+% 3 - observed Hessian of -LL (numerical, DERIVESTsuite hessian; default)
+% 2 - BHHH (outer product of gradients), observation-level Jacobian from DERIVESTsuite jacobianest
+% 1 - BHHH (outer product of gradients), observation-level Jacobian from finite differences (numdiff)
+% 0 - Hessian approximation retained from fmincon (not available for fminsearch, which then uses 1)
+% If the matrix is not positive definite, the next method is tried (3 -> 2 -> 1 -> 0); Results.HessEstFix records the one used.
+if INPUT.HessEstFix == 0 && isequal(INPUT.Algorithm,'search')
+    INPUT.HessEstFix = 1;
+end
 
 if INPUT.HessEstFix == 3
     Results.hess = hessian(@(B) -sum(LLfun(B)),Results.beta);
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
     if err ~= 0
-        cprintf(rgb('DarkOrange'), 'WARNING: AVC is not positive semi-definite - trying a different Hessian approximation method \n')
+        cprintf(rgb('DarkOrange'), 'WARNING: The inverse of the observed Hessian is not positive semi-definite - using BHHH (outer product of gradients) instead \n')
         INPUT.HessEstFix = 2;
     end
 end
@@ -627,7 +669,7 @@ if INPUT.HessEstFix == 2
     end
 end
 
-if INPUT.HessEstFix == 1 || isequal(INPUT.Algorithm,'search')
+if INPUT.HessEstFix == 1
     f = LLfun(Results.beta);
     jacobian = numdiff(LLfun,f,Results.beta,isequal(INPUT.OptimOpt.FinDiffType,'central'));
     Results.hess = jacobian'*jacobian;
@@ -635,17 +677,20 @@ if INPUT.HessEstFix == 1 || isequal(INPUT.Algorithm,'search')
     [~,err] = cholcov(Results.ihess);
     if err ~= 0
         cprintf(rgb('DarkOrange'), 'WARNING: AVC is not positive semi-definite - trying a different Hessian approximation method \n')
-        INPUT.HessEstFix = 0;
+        if ~isequal(INPUT.Algorithm,'search')
+            INPUT.HessEstFix = 0;
+        end
     end
 end
-    
-if INPUT.HessEstFix == 0 && ~isequal(INPUT.Algorithm,'search')
+
+if INPUT.HessEstFix == 0
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
     if err ~= 0
         cprintf(rgb('DarkOrange'), 'WARNING: AVC is not positive semi-definite - try a different Hessian approximation method using HessEstFix \n')
     end
 end
+Results.HessEstFix = INPUT.HessEstFix; % method actually used for the covariance matrix
 
 if numBActive < numB % back to the full parameter vector: fixed parameters have zero rows and columns in hess and ihess, s.e. = NaN
     Results.beta = reshape(BActiveFill(Results.beta,b0,INPUT.BActive),[],1);
@@ -853,8 +898,8 @@ Results.ModelDiagnostics = [Results.fval; (2*numBActive-2*Results.fval)/size(INP
 %% display the results
 
 cprintf('\n\nFitted '); cprintf('*blue',[Distributions{[Distributions{:,1}]==dist,2},' ']); cprintf('distribution parameters:\n')
-if SpikeCens
-    cprintf('(spike at 0 by censoring: P(WTP = 0) = F(0); descriptive statistics refer to max(WTP,0))\n')
+if INPUT.Censor0
+    cprintf('(censoring at 0: observed WTP = max(WTP*,0), P(WTP = 0) includes F(0); descriptive statistics refer to the observed WTP)\n')
 end
 
 [~,mCW1] = CellColumnWidth(R_out(4:4+numX,:)); % width and max width of each column
@@ -963,26 +1008,26 @@ fprintf('%-*s% *.*f\n',mCW2(1)+spacing+spacing2,R_out{9+numX,1}, mCW2(2)+precisi
 fprintf('%-*s% *d\n',mCW2(1)+spacing+spacing2,R_out{10+numX,1}, mCW2(2),R_out{10+numX,2})
 fprintf('%-*s% *d\n',mCW2(1)+spacing+spacing2,R_out{11+numX,1}, mCW2(2),R_out{11+numX,2})
 
-Results.stats = NaN(5,7+INPUT.Spike);
+Results.stats = NaN(4,12+(INPUT.Spike || INPUT.Censor0)+INPUT.Spike); % filled in by SimStats
 
 % save sim_tmp
 % return
 
 
 if INPUT.SimStats
-    
+
     if err ~= 0
-        cprintf(rgb('DarkOrange'), 'WARNING: AVC is not positive semi-definite - aborting simulation of descriptive statistics \n')        
+        cprintf(rgb('DarkOrange'), 'WARNING: AVC is not positive semi-definite - aborting simulation of descriptive statistics \n')
     else
-        
-        sim1 = 1e3;
-        sim2 = 1e3;
-        
+
+        sim1 = 1e3; % parameter draws
+        sim2 = 1e3; % WTP draws for each parameter draw
+
         Bi = mvnrnd(Results.beta,Results.ihess,sim1)'; % draw parameter distributions taking uncertainty (standard errors) into account
-        
+        Bi(INPUT.ExpB(:),:) = exp(Bi(INPUT.ExpB(:),:)); % as in LL_DistFit: exp() of the parameters with ExpB = 1
+
         bDist = Bi(1:numDistParam,:); % numDistParam x sim1
-        bDist(INPUT.ExpB,:) = exp(bDist(INPUT.ExpB,:));
-        
+
         if INPUT.Spike
             if numX > 0 % Spike and X
                 meanX = mean(bsxfun(@times,INPUT.X,INPUT.WT));
@@ -991,14 +1036,10 @@ if INPUT.SimStats
                     bDist(i,:) = bDist(i,:) + meanX*Bi(numDistParam+1+1+numX*(i-1):numDistParam+1 + numX*i,:);
                 end
                 bSpike = Bi(numDistParam+1,:) + meanX*Bi(numDistParam*(1+numX)+1+1:(numDistParam+1)*(1+numX),:);
-                pSpike = normcdf(bSpike);
-                ru01 = random('unif',0,1,[1,sim2]);
-                tSpike = ru01 < pSpike;
+                pSpike = normcdf(bSpike); % 1 x sim1
             else % Spike only
                 bSpike = Bi(numDistParam+1,:);
-                pSpike = normcdf(bSpike);
-                ru01 = random('unif',0,1,[1,sim2]);
-                tSpike = ru01 < pSpike;
+                pSpike = normcdf(bSpike); % 1 x sim1
             end
         else
             if numX > 0 % X only
@@ -1010,9 +1051,8 @@ if INPUT.SimStats
             else % baseline distribution only
                 % bDist only
             end
-            tSpike = false(1,sim2);
         end
-        
+
         Bmtx(sim1,sim2) = 0;
         switch dist
             case 0 % normal
@@ -1112,7 +1152,8 @@ if INPUT.SimStats
 %                     pd = makedist('Normal',bDist(1,i),bDist(2,i));
 %                     pd = truncate(pd,0,+Inf)
 %                     Bmtx(i,:) = random('normal',bDist(1,i),bDist(2,i),[1,sim2]);
-                    Bmtx(i,:) = trandn(zeros(1,sim2),Inf(1,sim2)).*bDist(2,i)+bDist(1,i);
+                    % normal(mu, sigma) truncated to [0, Inf): mu + sigma*Z, Z standard normal truncated to [-mu/sigma, Inf)
+                    Bmtx(i,:) = (trandn(-bDist(1,i)./bDist(2,i).*ones(sim2,1),Inf(sim2,1)).*bDist(2,i)+bDist(1,i))';
                 end                
             case 31 % Poisson % lambda
                 for i = 1:sim1
@@ -1124,10 +1165,12 @@ if INPUT.SimStats
                 end
         end
         
-%         Bmtx(repmat(tSpike',[1,sim2])) = 0;
-        Bmtx(~isnan(Bmtx) & repmat(tSpike,[sim2,1])) = 0; % spike must enter like this (to each distribution) - otherwise s.e. will blow up. 
-            
-        if (isfield(INPUT,'Censor0') && INPUT.Censor0 == 1) || SpikeCens % SpikeCens: observed WTP = max(WTP,0)
+        if INPUT.Spike % structural zeros: for parameter draw i each WTP draw is 0 with probability pSpike(i)
+            tSpike = random('unif',0,1,[sim1,sim2]) < repmat(pSpike(:),[1,sim2]);
+            Bmtx(~isnan(Bmtx) & tSpike) = 0;
+        end
+
+        if INPUT.Censor0 % observed WTP = max(WTP*,0)
             Bmtx(Bmtx<0) = 0;
         end
 % %         stats1 = [nanmean(Bmtx(:)) nanstd(Bmtx(:)) nanmedian(Bmtx(:)) quantile((Bmtx(:)),0.025) quantile((Bmtx(:)),0.975)];
@@ -1136,58 +1179,40 @@ if INPUT.SimStats
         % stats31 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.025,1);
         % stats32 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.975,1);
 
-        stats1 = nanmedian([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2),quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],1);
-        stats2 = nanstd([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],[],1);
-        stats31 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.025,1);
-        stats32 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.975,1);
-
-        stats = [stats1; stats2; stats31; stats32];
-        
-        % stats_out(1,2:7) = {'mean','s.d.','median','q0.025','q0.975','p(W <= 0)'};
+        % statistics of the simulated (observed) WTP for each parameter draw (rows of Bmtx); reported: median over the
+        % parameter draws (value), their standard deviation (s.e.) and 2.5% and 97.5% quantiles (95% c.i.)
+        StatsDraws = [nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)];
         stats_out(1,2:7+6) = {'mean','s.d.','median','q0.025','q0.1','q0.25','q0.33','q0.66','q0.75','q0.9','q0.975','p(W <= 0)'};
-               
-        if INPUT.Spike
-            stats = [stats, [mean(pSpike); std(pSpike); quantile(pSpike,0.025); quantile(pSpike,0.975)]];
-            stats_out(1,8) = {'p.spike'};
+        stats = [nanmedian(StatsDraws,1); nanstd(StatsDraws,[],1); quantile(StatsDraws,0.025,1); quantile(StatsDraws,0.975,1)];
+        if INPUT.Spike % probability of the spike (structural zero), column 13 as before
+            stats = [stats, [median(pSpike); std(pSpike); quantile(pSpike,0.025); quantile(pSpike,0.975)]]; %#ok<AGROW> % median, as the other columns
+            stats_out(1,end+1) = {'p.spike'};
+        end
+        if INPUT.Spike || INPUT.Censor0 % model with a mass at 0: probability of WTP = 0 (last column)
+            P0Draws = nanmean(Bmtx==0,2);
+            stats = [stats, [nanmedian(P0Draws); nanstd(P0Draws); quantile(P0Draws,0.025); quantile(P0Draws,0.975)]]; %#ok<AGROW>
+            stats_out(1,end+1) = {'p(W = 0)'};
         end
         
-        % nanmedian(nanmean(Bmtx==0,2))
-        
         stats_out(2:5,1) = {'value','s.e.','lower 95% c.i.','upper 95% c.i.'};
-        stats_out(2:5,2:7+6+INPUT.Spike) = num2cell(stats);
+        stats_out(2:5,2:size(stats,2)+1) = num2cell(stats);
         
         Results.stats = stats;
         Results.stats_out = stats_out;       
        
-        % save tmp1
-        % return
-        
         fprintf('\n\n%s\n','Fitted distribution descriptive statistics:')
-        
-        % [~,mCW3] = CellColumnWidth(stats_out); % width and max width of each column
-        % if INPUT.Spike
-        %     fprintf('%*s%*s%*s%*s%*s%*s%*s%*s\n',mCW3(1)+spacing2,stats_out{1,1}, mCW3(2)+spacing2+precision,stats_out{1,2}, mCW3(3)+spacing2+precision,stats_out{1,3}, mCW3(4)+spacing2+precision,stats_out{1,4}, mCW3(5)+spacing2+precision,stats_out{1,5}, mCW3(6)+spacing2+precision,stats_out{1,6}, mCW3(7)+spacing2+precision,stats_out{1,7}, mCW3(8)+spacing2+precision,stats_out{1,8})
-        %     for j = 2:size(stats_out,1)
-        %         fprintf('%-*s% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f\n',mCW3(1)+spacing2,stats_out{j,1}, mCW3(2)+spacing2+precision,precision,stats_out{j,2}, mCW3(3)+spacing2+precision,precision,stats_out{j,3}, mCW3(4)+spacing2+precision,precision,stats_out{j,4}, mCW3(5)+spacing2+precision,precision,stats_out{j,5}, mCW3(6)+spacing2+precision,precision,stats_out{j,6}, mCW3(7)+spacing2+precision,precision,stats_out{j,7}, mCW3(8)+spacing2+precision,precision,stats_out{j,8})
-        %     end
-        % else
-        %     fprintf('%*s%*s%*s%*s%*s%*s%*s\n',mCW3(1)+spacing2,stats_out{1,1}, mCW3(2)+spacing2+precision,stats_out{1,2}, mCW3(3)+spacing2+precision,stats_out{1,3}, mCW3(4)+spacing2+precision,stats_out{1,4}, mCW3(5)+spacing2+precision,stats_out{1,5}, mCW3(6)+spacing2+precision,stats_out{1,6}, mCW3(7)+spacing2+precision,stats_out{1,7})
-        %     for j = 2:size(stats_out,1)
-        %         fprintf('%-*s% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f\n',mCW3(1)+spacing2,stats_out{j,1}, mCW3(2)+spacing2+precision,precision,stats_out{j,2}, mCW3(3)+spacing2+precision,precision,stats_out{j,3}, mCW3(4)+spacing2+precision,precision,stats_out{j,4}, mCW3(5)+spacing2+precision,precision,stats_out{j,5}, mCW3(6)+spacing2+precision,precision,stats_out{j,6}, mCW3(7)+spacing2+precision,precision,stats_out{j,7})
-        %     end
-        % end
-
         [~,mCW3] = CellColumnWidth(stats_out); % width and max width of each column
-        if INPUT.Spike
-            fprintf('%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s\n',mCW3(1)+spacing2,stats_out{1,1}, mCW3(2)+spacing2+precision,stats_out{1,2}, mCW3(3)+spacing2+precision,stats_out{1,3}, mCW3(4)+spacing2+precision,stats_out{1,4}, mCW3(5)+spacing2+precision,stats_out{1,5}, mCW3(6)+spacing2+precision,stats_out{1,6}, mCW3(7)+spacing2+precision,stats_out{1,7}, mCW3(8)+spacing2+precision,stats_out{1,8}, mCW3(9)+spacing2+precision,stats_out{1,9}, mCW3(10)+spacing2+precision,stats_out{1,10}, mCW3(11)+spacing2+precision,stats_out{1,11}, mCW3(12)+spacing2+precision,stats_out{1,12}, mCW3(13)+spacing2+precision,stats_out{1,13}, mCW3(14)+spacing2+precision,stats_out{1,14})
-            for j = 2:size(stats_out,1)
-                fprintf('%-*s% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f\n',mCW3(1)+spacing2,stats_out{j,1}, mCW3(2)+spacing2+precision,precision,stats_out{j,2}, mCW3(3)+spacing2+precision,precision,stats_out{j,3}, mCW3(4)+spacing2+precision,precision,stats_out{j,4}, mCW3(5)+spacing2+precision,precision,stats_out{j,5}, mCW3(6)+spacing2+precision,precision,stats_out{j,6}, mCW3(7)+spacing2+precision,precision,stats_out{j,7}, mCW3(8)+spacing2+precision,precision,stats_out{j,8}, mCW3(9)+spacing2+precision,precision,stats_out{j,9}, mCW3(10)+spacing2+precision,precision,stats_out{j,10}, mCW3(11)+spacing2+precision,precision,stats_out{j,11}, mCW3(12)+spacing2+precision,precision,stats_out{j,12}, mCW3(13)+spacing2+precision,precision,stats_out{j,13}, mCW3(14)+spacing2+precision,precision,stats_out{j,14})
+        fprintf('%*s',mCW3(1)+spacing2,stats_out{1,1})
+        for k = 2:size(stats_out,2)
+            fprintf('%*s',mCW3(k)+spacing2+precision,stats_out{1,k})
+        end
+        fprintf('\n')
+        for j = 2:size(stats_out,1)
+            fprintf('%-*s',mCW3(1)+spacing2,stats_out{j,1})
+            for k = 2:size(stats_out,2)
+                fprintf('% *.*f',mCW3(k)+spacing2+precision,precision,stats_out{j,k})
             end
-        else
-            fprintf('%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s\n',mCW3(1)+spacing2,stats_out{1,1}, mCW3(2)+spacing2+precision,stats_out{1,2}, mCW3(3)+spacing2+precision,stats_out{1,3}, mCW3(4)+spacing2+precision,stats_out{1,4}, mCW3(5)+spacing2+precision,stats_out{1,5}, mCW3(6)+spacing2+precision,stats_out{1,6}, mCW3(7)+spacing2+precision,stats_out{1,7}, mCW3(8)+spacing2+precision,stats_out{1,8}, mCW3(9)+spacing2+precision,stats_out{1,9}, mCW3(10)+spacing2+precision,stats_out{1,10}, mCW3(11)+spacing2+precision,stats_out{1,11}, mCW3(12)+spacing2+precision,stats_out{1,12}, mCW3(13)+spacing2+precision,stats_out{1,13})
-            for j = 2:size(stats_out,1)
-                fprintf('%-*s% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f\n',mCW3(1)+spacing2,stats_out{j,1}, mCW3(2)+spacing2+precision,precision,stats_out{j,2}, mCW3(3)+spacing2+precision,precision,stats_out{j,3}, mCW3(4)+spacing2+precision,precision,stats_out{j,4}, mCW3(5)+spacing2+precision,precision,stats_out{j,5}, mCW3(6)+spacing2+precision,precision,stats_out{j,6}, mCW3(7)+spacing2+precision,precision,stats_out{j,7}, mCW3(8)+spacing2+precision,precision,stats_out{j,8}, mCW3(9)+spacing2+precision,precision,stats_out{j,9}, mCW3(10)+spacing2+precision,precision,stats_out{j,10}, mCW3(11)+spacing2+precision,precision,stats_out{j,11}, mCW3(12)+spacing2+precision,precision,stats_out{j,12}, mCW3(13)+spacing2+precision,precision,stats_out{j,13})
-            end
+            fprintf('\n')
         end
 
 %         if isfield(INPUT,'PlotDist') && ~isempty(INPUT.PlotDist) && INPUT.PlotDist == 1
@@ -1208,3 +1233,11 @@ b = b0;
 b(BActive) = bActive;
 
 
+
+function [c,ceq] = NonLinCon(b,Anl,Cnl,b0,BActive,ExpB)
+% constraints involving parameters with ExpB = 1: Anl*b_e <= Cnl, b_e = full parameter vector with exp() of the ExpB parameters
+bFull = BActiveFill(b,b0,BActive);
+bFull = bFull(:);
+bFull(ExpB(:)) = exp(bFull(ExpB(:)));
+c = Anl*bFull - Cnl;
+ceq = [];
