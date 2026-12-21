@@ -3,8 +3,9 @@ function f = LL_DistFit(bounds, X, weights, dist, Spike, RealMin, ExpB, b0, Cens
 %
 % bounds  - n x 2 matrix [l u] of the observed WTP:
 %           l == u  exact observation (e.g. open-ended question) - density f(y) (pmf for discrete distributions)
-%           l <  u  interval (l, u]; for discrete distributions (Poisson, negative binomial) the integers
-%                   floor(l)+1, ..., floor(u); l = -Inf and u = Inf are allowed
+%           l <  u  interval [l, u): l is paid, u is not (payment card, dichotomous choice); for discrete
+%                   distributions (Poisson, negative binomial) the integers ceil(l), ..., ceil(u)-1;
+%                   l = -Inf and u = Inf are allowed
 % X       - n x numX covariates of all distribution parameters (and of the spike)
 % weights - n x 1 observation weights
 % dist    - distribution code (see DistFit)
@@ -16,9 +17,9 @@ function f = LL_DistFit(bounds, X, weights, dist, Spike, RealMin, ExpB, b0, Cens
 %           defined on the whole real line only (dist 0-6)
 %
 % Probability of an observation, with F, f the CDF and density (pmf) of the latent WTP* and p the spike probability
-% (p = 0 without Spike), Fc(t) = F(t), and with censoring Fc(t) = 0 for t < 0:
-%   interval l < u, continuous:  (1-p)*[Fc(u) - Fc(l)] + p*1{l < 0 <= u}
-%   interval l < u, discrete:    (1-p)*[F(floor(u)) - F(floor(l))] + p*1{l < 0 <= u}
+% (p = 0 without Spike); Fc(t) = P(observed WTP < t): F(t), and with censoring 0 for t <= 0:
+%   interval l < u, continuous:  (1-p)*[Fc(u) - Fc(l)] + p*1{l <= 0 < u}
+%   interval l < u, discrete:    (1-p)*[F(ceil(u)-1) - F(ceil(l)-1)] + p*1{l <= 0 < u}
 %   exact y, continuous:         (1-p)*f(y), except y = 0 in a model with a mass at 0 (Spike or Censor0):
 %                                p + (1-p)*F(0) with censoring, p without censoring
 %   exact y, discrete:           (1-p)*pmf(y) + p*1{y = 0}
@@ -70,32 +71,33 @@ u = bounds(:,2);
 Exact = (l == u);
 
 Dens = false(n,1); % observations contributing a density
-if any(dist == [31,32]) % discrete: intervals (l, u] on the integers, P(floor(l) < WTP <= floor(u)); exact y: pmf(y)
-    dp = DistCDF(dist,floor(u),bDist) - DistCDF(dist,floor(l),bDist);
+if any(dist == [31,32]) % discrete: intervals [l, u) on the integers, P(ceil(l) <= WTP <= ceil(u)-1); exact y: pmf(y)
+    dp = DistCDF(dist,ceil(u)-1,bDist) - DistCDF(dist,ceil(l)-1,bDist);
     if any(Exact)
         dp(Exact) = DistCDF(dist,floor(u(Exact)),bDist(Exact,:)) - DistCDF(dist,ceil(u(Exact))-1,bDist(Exact,:)); % 0 for non-integer y
     end
-    Hit0 = (~Exact & (l < 0) & (u >= 0)) | (Exact & (u == 0)); % 0 in (l, u], or an exact zero
-else % continuous: intervals (l, u]
+    Hit0 = (~Exact & (l <= 0) & (u > 0)) | (Exact & (u == 0)); % 0 in [l, u), or an exact zero
+else % continuous: intervals [l, u)
     dp = zeros(n,1);
     Fu = DistCDF(dist,u,bDist);
     Fl = DistCDF(dist,l,bDist);
-    if Censor0 % observed WTP = max(WTP*,0): Fc(t) = 0 for t < 0, F(t) for t >= 0
-        Fu(u < 0) = 0;
-        Fl(l < 0) = 0;
+    Zero0 = Exact & (u == 0) & (Spike || Censor0); % exact zero in a model with a mass at 0: a probability, not a density
+    if Censor0 % observed WTP = max(WTP*,0): P(observed WTP < t) = 0 for t <= 0, F(t) for t > 0
+        F0 = Fu(Zero0); % F(0) for the exact zeros
+        Fu(u <= 0) = 0;
+        Fl(l <= 0) = 0;
     end
     dp(~Exact) = Fu(~Exact) - Fl(~Exact);
-    Zero0 = Exact & (u == 0) & (Spike || Censor0); % exact zero in a model with a mass at 0: a probability, not a density
     Dens = Exact & ~Zero0;
     if any(Dens)
         dp(Dens) = DistPDF(dist,u(Dens),bDist(Dens,:));
     end
     if Censor0
-        dp(Zero0) = Fu(Zero0); % F(0)
+        dp(Zero0) = F0; % P(WTP* <= 0) = F(0)
     else
         dp(Zero0) = 0; % zeros only from the spike
     end
-    Hit0 = (~Exact & (l < 0) & (u >= 0)) | (Exact & (u == 0)); % 0 in (l, u], or an exact zero
+    Hit0 = (~Exact & (l <= 0) & (u > 0)) | (Exact & (u == 0)); % 0 in [l, u), or an exact zero
 end
 
 p = (1-pSpike).*dp + pSpike.*Hit0; % scale down to allow for the probability of spike; add it where 0 is in the interval

@@ -104,8 +104,13 @@ elseif any(INPUT.bounds(:,1) > INPUT.bounds(:,2))
     %     INPUT.bounds(:,2) = max(INPUT.bounds,[],2);
 end
 
-if INPUT.Censor0 && any(INPUT.bounds(:,2) < 0)
-    error('With censoring at 0 (INPUT.Censor0 = 1 or INPUT.Spike = 2) WTP cannot be negative - some upper bounds are below 0')
+% intervals are [l, u): l is paid, u is not; l == u is an exact value; [0 0] is WTP = 0
+Exact_tmp = INPUT.bounds(:,1) == INPUT.bounds(:,2);
+if INPUT.Censor0 && any((Exact_tmp & INPUT.bounds(:,2) < 0) | (~Exact_tmp & INPUT.bounds(:,2) <= 0))
+    error('With censoring at 0 (INPUT.Censor0 = 1 or INPUT.Spike = 2) WTP cannot be negative - some observations are below 0 (exact values < 0 or intervals [l, u) with u <= 0)')
+end
+if (INPUT.Spike || INPUT.Censor0) && ~any((Exact_tmp & INPUT.bounds(:,2) == 0) | (~Exact_tmp & INPUT.bounds(:,1) <= 0 & INPUT.bounds(:,2) > 0))
+    cprintf(rgb('DarkOrange'), 'WARNING: The model has a mass at 0 (Spike or Censor0), but no observation includes WTP = 0 - code zeros as [0 0], or as intervals [l, u) with l <= 0 < u \n')
 end
 
 if any(dist == [10:21,23,31:32]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0) || (INPUT.Spike && any(INPUT.bounds(:,2) < 0)))
@@ -113,7 +118,7 @@ if any(dist == [10:21,23,31:32]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0)
 end
 
 if any(dist == [31,32]) && any(INPUT.bounds(isfinite(INPUT.bounds)) ~= round(INPUT.bounds(isfinite(INPUT.bounds))))
-    cprintf(rgb('DarkOrange'), 'WARNING: Non-integer bounds with a discrete distribution - (l, u] is read as the integers from floor(l)+1 to floor(u) \n')
+    cprintf(rgb('DarkOrange'), 'WARNING: Non-integer bounds with a discrete distribution - [l, u) is read as the integers from ceil(l) to ceil(u)-1 \n')
 end
 
 % if any(dist == [31:32]) && ~isinteger(INPUT.bounds(isfinite(INPUT.bounds))) % also 32?
@@ -219,9 +224,9 @@ if exist('b0','var') && ~isempty(b0)
 end
 
 if INPUT.Spike
-    % starting values: the distribution is fitted to observations other than zeros (upper bound 0, lower bound 0 or below);
-    % the spike starts at the share of zeros (at least 0.1)
-    Zero_tmp = INPUT.bounds(:,2) == 0 & INPUT.bounds(:,1) <= 0;
+    % starting values: the distribution is fitted to observations other than exact zeros [0 0];
+    % the spike starts at the share of these zeros (at least 0.1)
+    Zero_tmp = INPUT.bounds(:,1) == 0 & INPUT.bounds(:,2) == 0;
     bounds_tmp = INPUT.bounds(~Zero_tmp,:);
     pSpike = min(norminv(max(mean(Zero_tmp),0.1),0,1),7); % within the bounds of the spike index (+-8)
 else
@@ -591,16 +596,6 @@ if any(NonLin_tmp)
 else
     nonlcon = [];
 end
-% with a single parameter to estimate fmincon misreads a one-column A ("Row dimension of A is inconsistent with
-% length of b") - the linear constraints are then passed as bounds
-LBb = [];
-UBb = [];
-if size(A,2) == 1 && ~isempty(A)
-    LBb = max([-Inf; C(A < 0)./A(A < 0)]);
-    UBb = min([Inf; C(A > 0)./A(A > 0)]);
-    A = [];
-    C = [];
-end
 LLfun = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive),INPUT.Censor0);
 Results.b0 = b0(:); % starting values (full parameter vector; fixed parameters stay at these values)
 
@@ -618,7 +613,7 @@ if  isfield(INPUT,'Algorithm') && ~isempty(INPUT.Algorithm) && isequal(INPUT.Alg
 
 else
     
-    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LLfun(b)), b0(INPUT.BActive),A,C,[],[],LBb,UBb,nonlcon,INPUT.OptimOpt);
+    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LLfun(b)), b0(INPUT.BActive),A,C,[],[],[],[],nonlcon,INPUT.OptimOpt);
 
 end
 

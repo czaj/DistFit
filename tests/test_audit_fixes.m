@@ -7,7 +7,7 @@ cuts = [0 2 5 10 20 35 50 75 100 150 250 500];
 % (a) starting value of the spike = share of zeros (zeros: upper bound 0, lower bound <= 0)
 rng(301, 'twister');
 w = lognrnd(3, 0.8, 1000, 1); w(rand(1000,1) < 0.35) = 0;
-B = payment_card(w, cuts);
+B = payment_card(w, cuts, 'exact');
 R = dfit(struct('bounds', B, 'Spike', 1, 'MaxIter', 1), 11);
 T = tcheck(T, '(a) spike starting value = norminv(share of zeros)', abs(R.b0(3) - norminv(mean(w == 0))) < 1e-12, sprintf('b0 = %.4f, norminv(share) = %.4f', R.b0(3), norminv(mean(w == 0))));
 
@@ -18,7 +18,7 @@ T = tcheck(T, '(c) interval with probability 0 in floating point: log(eps), not 
 % (d) SimStats with a spike: the uncertainty of p reaches P(W = 0)
 rng(302, 'twister');
 w = lognrnd(3, 0.8, 300, 1); w(rand(300,1) < 0.3) = 0;
-R = dfit(struct('bounds', payment_card(w, cuts), 'Spike', 1, 'SimStats', 1), 11);
+R = dfit(struct('bounds', payment_card(w, cuts, 'exact'), 'Spike', 1, 'SimStats', 1), 11);
 seP0 = R.stats(2, end); seSpike = R.stats(2, 13);
 T = tcheck(T, '(d) SimStats: s.e. of P(W = 0) reflects the s.e. of the spike probability', seP0 > 0.8*seSpike && seP0 < 1.5*seSpike, sprintf('s.e. P(W=0) %.4f, s.e. p.spike %.4f', seP0, seSpike));
 
@@ -86,7 +86,7 @@ T = tcheck(T, 'Input: empty X means no covariates', numel(R.beta) == 2);
 ok = 0;
 msgs = {};
 cases = {struct('bounds', [0 0; 1 2], 'Spike', 2, 'Censor0', 0), 0; struct('bounds', [0 0; 1 2], 'Censor0', 1), 11; ...
-    struct('bounds', [-2 -1; 1 2], 'Censor0', 1), 0; struct('bounds', [0 0; 1 2], 'Spike', 3), 0};
+    struct('bounds', [-2 -1; 1 2], 'Censor0', 1), 0; struct('bounds', [-Inf 0; 1 2], 'Censor0', 1), 0; struct('bounds', [0 0; 1 2], 'Spike', 3), 0};
 for i = 1:size(cases,1)
     try
         dfit(cases{i,1}, cases{i,2});
@@ -94,5 +94,13 @@ for i = 1:size(cases,1)
         ok = ok + 1; msgs{end+1} = err.message; %#ok<AGROW>
     end
 end
-T = tcheck(T, 'Input: errors for Spike = 2 with Censor0 = 0, Censor0 with lognormal, Censor0 with negative upper bound, Spike = 3', ok == 4, strjoin(msgs, ' | '));
+T = tcheck(T, 'Input: errors for Spike = 2 with Censor0 = 0, Censor0 with lognormal, Censor0 with [-2 -1) and [-Inf 0), Spike = 3', ok == 5, strjoin(msgs, ' | '));
+
+% warning when the model has a mass at 0 but no observation includes 0
+txt1 = evalc('DistFit(struct(''bounds'', [1 2; 2 4; 4 Inf; 3 5], ''Spike'', 1, ''MaxIter'', 5), 11)');
+txt2 = evalc('DistFit(struct(''bounds'', [0 2; 2 4; 4 Inf; 3 5], ''Spike'', 1, ''MaxIter'', 5), 11)');
+txt3 = evalc('DistFit(struct(''bounds'', [0 0; 2 4; 4 Inf; 3 5], ''Censor0'', 1, ''MaxIter'', 5), 1)');
+k = 'no observation includes WTP = 0';
+T = tcheck(T, 'Warning when Spike/Censor0 is on and no observation includes 0 (not for [0 2) or [0 0])', ...
+    contains(txt1, k) && ~contains(txt2, k) && ~contains(txt3, k));
 end

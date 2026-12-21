@@ -16,9 +16,8 @@ DATA.inc_norm(~isnan(DATA.INCOME)) = (DATA.INCOME(~isnan(DATA.INCOME)) - mean(DA
 % INPUT.X = [2015-DATA.ROK_UR, DATA.inc_norm];
 % INPUT.NamesX = {'age','income normalized'};
 
-% Intervals are (l, u]. The lowest payment-card category [0 5] ("0" chosen) includes WTP = 0, so it is coded
-% (-Inf, 5] - otherwise the spike would not enter it (see README, "Coding the responses").
-INPUT.bounds(INPUT.bounds(:,1) == 0,1) = -Inf;
+% Intervals are [l, u): l is paid, u is not. The lowest payment-card category [0 5] ("0" chosen) includes WTP = 0,
+% so with a spike (or censoring at 0) it receives the probability of WTP = 0 (see README, "Coding the responses").
 
 INPUT.Spike = 1; % zero inflation: probability mass (spike) at WTP = 0
 % INPUT.Censor0 = 1; % censoring at 0 (observed WTP = max(WTP*,0)); distributions 0-6 only

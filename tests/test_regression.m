@@ -10,7 +10,7 @@ if nargin < 1 || isempty(masterdir) || ~exist(fullfile(masterdir, 'DistFit.m'), 
     return
 end
 branchdir = fileparts(fileparts(mfilename('fullpath')));
-intended = [5 21 22 23 31 32]; % uniform, Johnson SB/SL, truncated normal: audit fixes; Poisson, NB: interval semantics
+intended = [5 18 21 22 23 31 32]; % uniform, inverse Gaussian, Johnson SB/SL, truncated normal: audit fixes; Poisson, NB: interval semantics
 dists = [0:6, 10:23, 31, 32];
 
 % synthetic payment-card data, positive WTP (lognormal), no zeros
@@ -54,14 +54,17 @@ for d = dists
     end
 end
 
-% Spike = 1 with zeros coded [0 0] and the first interval (0, 2]: the spike no longer adds to (0, 2] - intended
+% Spike = 1, lognormal, zeros answered "0" on the card ([0 2)): the rule l <= 0 < u is the master's - same model
 rng(402, 'twister');
 w = lognrnd(3, 0.9, 1500, 1); w(rand(1500,1) < 0.25) = 0;
 INPUT = struct('bounds', payment_card(w, cuts), 'Spike', 1);
 [Rm, ~] = runver(masterdir, INPUT, 11);
 [Rb, ~] = runver(branchdir, INPUT, 11);
-T = tcheck(T, 'Regression lognormal + spike with zeros [0 0]: intended change (spike no longer added to (0, 2])', true, ...
-    sprintf('LL master %.6f, branch %.6f; spike prob. %.4f vs %.4f', Rm.fval, Rb.fval, normcdf(Rm.beta(3)), normcdf(Rb.beta(3))));
+LLm = llat(masterdir, INPUT.bounds, 11, Rm.beta, false, true);
+LLb = llat(branchdir, INPUT.bounds, 11, Rm.beta, true, true);
+T = tcheck(T, 'Regression lognormal + spike, zeros in [0 2) (old scripts): same likelihood and estimates', ...
+    abs(LLb - LLm) < 1e-8*abs(LLm) && maxreldiff(Rb.beta, Rm.beta) < 1e-4, ...
+    sprintf('LL at master estimates %.6f / %.6f; estimated LL master %.6f, branch %.6f; spike prob. %.4f vs %.4f', LLm, LLb, Rm.fval, Rb.fval, normcdf(Rm.beta(3)), normcdf(Rb.beta(3))));
 end
 
 
@@ -79,15 +82,18 @@ end
 path(p); rehash; clear DistFit LL_DistFit
 end
 
-function v = llat(dir, bounds, dist, b, newsig)
+function v = llat(dir, bounds, dist, b, newsig, spike)
 % sum of the log-likelihood contributions of the given version at parameters b (no covariates, weights 1)
+if nargin < 6
+    spike = false;
+end
 p = path;
 addpath(dir, '-begin'); rehash; clear LL_DistFit
 n = size(bounds, 1);
 if newsig
-    v = sum(LL_DistFit(bounds, zeros(n,0), ones(n,1), dist, false, 1, false(numel(b),1), b, false));
+    v = sum(LL_DistFit(bounds, zeros(n,0), ones(n,1), dist, spike, 1, false(numel(b),1), b, false));
 else
-    v = sum(LL_DistFit(bounds, zeros(n,0), ones(n,1), dist, false, 1, false(numel(b),1), b));
+    v = sum(LL_DistFit(bounds, zeros(n,0), ones(n,1), dist, spike, 1, false(numel(b),1), b));
 end
 path(p); rehash; clear LL_DistFit
 end

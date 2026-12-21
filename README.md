@@ -29,15 +29,15 @@ Results = DistFit(INPUT, dist, b0)
 
 | Row | Meaning (continuous distributions) | Contribution to the likelihood |
 |---|---|---|
-| `l < u` | WTP in the interval (l, u] | probability F(u) − F(l) |
+| `l < u` | l ≤ WTP < u: the amount l is paid, u is not (payment card; "no" to a bid b is `[0 b]` or `[-Inf b]`, "yes" is `[b Inf]`) | probability F(u) − F(l) |
 | `l = u = y` | WTP equal to y (open-ended answer) | density f(y) |
-| `[-Inf u]` | WTP ≤ u | F(u) |
-| `[l Inf]` | WTP > l | 1 − F(l) |
+| `[-Inf u]` | WTP < u | F(u) |
+| `[l Inf]` | WTP ≥ l | 1 − F(l) |
 | `[0 0]` | WTP = 0 | see "Mass at zero" |
 
-Intervals are open on the left and closed on the right: (l, u]. For continuous distributions this matters only at zero, where the model can have a probability mass: a payment-card answer "between 0 and 5" coded `[0 5]` means 0 < WTP ≤ 5 and does not include WTP = 0. Code an answer that includes zero as `[-Inf 5]` (WTP ≤ 5, including 0 and, for distributions on the whole real line, negative values), and an exact zero (e.g. "not willing to pay anything") as `[0 0]`. For distributions defined on positive values F(0) = 0, so `[-Inf 5]` and `[0 5]` differ only by the spike.
+Intervals are closed on the left and open on the right: [l, u). For continuous distributions this matters only at zero, where the model can have a probability mass: a payment-card answer "0" coded `[0 5]` means 0 ≤ WTP < 5 and includes WTP = 0, as does "no" to a bid of 5 coded `[0 5]`. An exact zero (e.g. "not willing to pay anything") is `[0 0]`. If WTP is known to be positive (e.g. a "yes" to a separate question, followed by "0" on the card), the zero has to be excluded: code the lower bound as a small positive number, e.g. `[realmin 5]`. `[-Inf 0]` means WTP < 0 and does not include zero.
 
-The discrete distributions (Poisson, negative binomial) follow the same rule on the integers: `[l u]` with l < u means floor(l) < WTP ≤ floor(u), P = F(floor(u)) − F(floor(l)), so adjacent payment-card intervals [0 5], [5 10], … do not overlap; `[y y]` is the probability of y (0 for non-integer y). A count "from 1 to 3" is `[0 3]`. A warning is shown for non-integer bounds.
+The discrete distributions (Poisson, negative binomial) follow the same rule on the integers: `[l u]` with l < u means ceil(l) ≤ WTP ≤ ceil(u) − 1, P = F(ceil(u) − 1) − F(ceil(l) − 1), so adjacent classes [0 5], [5 10], … do not overlap; `[y y]` is the probability of y (0 for non-integer y). A count "from 1 to 3" is `[1 4]`. A warning is shown for non-integer bounds.
 
 The probabilities are not computed with any shift of the bounds and a probability that underflows to 0 is not replaced by a density: with `INPUT.RealMin = 1` (default) every contribution is floored at `eps` (2.2e-16) before taking the logarithm, and probabilities (not densities) are capped at 1.
 
@@ -46,18 +46,20 @@ The probabilities are not computed with any shift of the bounds and a probabilit
 Two independent switches. F and f are the CDF and density of the latent WTP*, p the probability of a structural zero (p = 0 without `Spike`).
 
 - `INPUT.Spike = 1` – **zero inflation** (spike): with probability p = Φ(b_spike + X·b_spike_X) WTP = 0, otherwise WTP comes from the distribution. With a distribution on positive values this is a hurdle model.
-- `INPUT.Censor0 = 1` – **censoring at zero**: observed WTP = max(WTP*, 0), so P(WTP = 0) = F(0) (the spike model of Kriström 1997; Tobit with exact data). Only for distributions defined on the whole real line (`dist` 0–6); upper bounds below 0 are an error.
+- `INPUT.Censor0 = 1` – **censoring at zero**: observed WTP = max(WTP*, 0), so P(WTP = 0) = F(0) (the spike model of Kriström 1997; Tobit with exact data). Only for distributions defined on the whole real line (`dist` 0–6); negative values (exact values below 0, intervals `[l u]` with u ≤ 0) are an error.
 - `INPUT.Spike = 2` – shorthand for `Spike = 0` with `Censor0 = 1` (no extra parameter).
 - `Spike = 1` with `Censor0 = 1` – zero inflation of a censored distribution: P(WTP = 0) = p + (1 − p)·F(0).
 
 | Observation | No mass at 0 | `Spike = 1` | `Censor0 = 1` | `Spike = 1`, `Censor0 = 1` |
 |---|---|---|---|---|
 | `[0 0]` | f(0) | p | F(0) | p + (1 − p)·F(0) |
-| `[l u]`, l < 0 ≤ u | F(u) − F(l) | p + (1 − p)·[F(u) − F(l)] | F(u) | p + (1 − p)·F(u) |
-| `[l u]`, l ≥ 0 | F(u) − F(l) | (1 − p)·[F(u) − F(l)] | F(u) − F(l) | (1 − p)·[F(u) − F(l)] |
-| `[y y]`, y ≠ 0 | f(y) | (1 − p)·f(y) | f(y) | (1 − p)·f(y) |
+| `[l u]`, l ≤ 0 < u | F(u) − F(l) | p + (1 − p)·[F(u) − F(l)] | F(u) | p + (1 − p)·F(u) |
+| `[l u]`, l > 0 or u ≤ 0 | F(u) − F(l) | (1 − p)·[F(u) − F(l)] | F(u) − F(l) (u ≤ 0: error) | (1 − p)·[F(u) − F(l)] |
+| `[y y]`, y ≠ 0 | f(y) | (1 − p)·f(y) | f(y) (y < 0: error) | (1 − p)·f(y) |
 
-With a discrete distribution and `Spike = 1` (zero-inflated Poisson or negative binomial) the same rules apply with f(0) = P(0): `[0 0]` gives p + (1 − p)·P(0), and p is added to the intervals with l < 0 ≤ u.
+With a discrete distribution and `Spike = 1` (zero-inflated Poisson or negative binomial) the same rules apply with f(0) = P(0): `[0 0]` gives p + (1 − p)·P(0), and p is added to the intervals with l ≤ 0 < u.
+
+If the model has a mass at zero but no observation includes zero (no `[0 0]` and no interval with l ≤ 0 < u), DistFit shows a warning: the zeros are probably coded in a way that excludes them.
 
 The spike index b_spike + X·b_spike_X is kept within ±8 for every observation (p between 6e-16 and 1 − 6e-16): beyond that its gradient vanishes and the optimizer could not return from p = 0. If the estimate sits at −8, the data do not call for a spike.
 
@@ -140,8 +142,8 @@ run_tests('path\to\Tools', 'path\to\copy\of\master', 'tests_log.txt')
 
 ## Changes in the zero-mass revision
 
-- Zeros: `INPUT.Censor0` added; `Spike` and `Censor0` combine. `Spike = 2` is kept as a shorthand. With a mass at 0 an exact zero `[0 0]` is a probability (before: spike probability plus the density at 0). The spike is added to the intervals that include 0 under (l, u] – `[0 5]` no longer receives it, `[-Inf 0]` does.
-- Intervals are (l, u] for all distributions (on the integers for the discrete ones); before, `x - eps` in the CDF made the discrete case depend on the values (e.g. [1 3] included 1, [3 5] excluded 3), and a zero interval probability was replaced by a density.
+- Zeros: `INPUT.Censor0` added; `Spike` and `Censor0` combine. `Spike = 2` is kept as a shorthand. With a mass at 0 an exact zero `[0 0]` is a probability (before: spike probability plus the density at 0). The spike is added, as before, to the intervals [l, u) with l ≤ 0 < u, so scripts with zeros in `[0 b]` work unchanged; with `Censor0` such an interval now also includes F(0) (`Spike = 2` before: F(b) − F(0)).
+- Intervals are [l, u) for all distributions (on the integers for the discrete ones); before, `x - eps` in the CDF made the discrete case depend on the values (e.g. [1 3] included 1, [3 5] excluded 3), and a zero interval probability was replaced by a density.
 - `SimStats`: the spike probability of each parameter draw is applied to its own WTP draws (before, its uncertainty was not propagated); P(WTP = 0) reported for models with a mass at 0; the spike probability column reports the median over the draws like the other columns (before: the mean); the truncated normal was simulated as truncated at mu instead of 0.
 - Corrections: one-parameter distributions (exponential, Rayleigh, Poisson) stopped with an error after `INPUT.BActive` was added (78fdfa8); the inverse Gaussian failed with parameters given per observation; densities above 1 were capped at 1 (exact data in small units); uniform and Johnson SB replaced upper bounds Inf by the largest finite bound (turning `[l Inf]` into an exact value when l was that bound); truncated normal CDF and density (the argument was standardised twice, and 0/0 far in the tail); uniform upper support constraint (max ≥ −u instead of max ≥ u); Johnson SB support constraint (lambda ≥ u − l instead of xi + lambda ≥ u); Johnson SL identification; `JohnsonRND('SL')` ignored lambda; constraints with `ExpB` were imposed on b instead of exp(b); support constraints with lower bound −Inf were infeasible; `fminsearch` always reported BHHH standard errors; the spike starting value; a fourth input argument silently reset the distribution to normal.
 

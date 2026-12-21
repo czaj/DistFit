@@ -10,7 +10,7 @@ cuts = [0 2 5 10 20 35 50 75 100 150 250 500];
 % intervals: zero inflation + censoring, logistic (all contributions are probabilities)
 rng(201, 'twister');
 w = max(random('Logistic', 8, 12, n, 1), 0); w(rand(n,1) < 0.2) = 0;
-B = payment_card(w, cuts);
+B = payment_card(w, cuts, 'exact');
 R1 = dfit(struct('bounds', B, 'Spike', 1, 'Censor0', 1), 1);
 R2 = dfit(struct('bounds', 100*B, 'Spike', 1, 'Censor0', 1), 1);
 rel = max(abs([R2.beta(1:2)/100; R2.beta(3)] - R1.beta) ./ max(abs(R1.beta), 1));

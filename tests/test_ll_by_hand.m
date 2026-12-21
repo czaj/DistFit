@@ -1,7 +1,7 @@
 function T = test_ll_by_hand()
 % Log-likelihood contributions of LL_DistFit compared with formulas written out by hand, for each way of
 % treating the mass at 0 (none, zero inflation, censoring at 0, both; continuous and discrete distributions).
-% Intervals (l, u] for continuous distributions, [l, u] on the integers for discrete ones; l == u exact.
+% Intervals [l, u) (l paid, u not), for discrete distributions on the integers; l == u exact.
 
 T = tnew();
 tol = 1e-12;
@@ -15,26 +15,26 @@ T = tcheck(T, 'LL by hand: normal, no mass at 0 (intervals, exact y and exact 0 
 
 % 2. Normal + zero inflation
 q = normcdf(-0.3);
-B = [0 0; -1 2; 0 2; 3 3; -Inf 0; -5 -1];
-p = [q; (1-q)*(F(2)-F(-1))+q; (1-q)*(F(2)-F(0)); (1-q)*f(3); (1-q)*F(0)+q; (1-q)*(F(-1)-F(-5))];
-T = tcheck(T, 'LL by hand: normal + spike ([0 0] = p, 0 in (l,u] adds p, (0,u] does not)', max(abs(LL(B,0,true,[mu s -0.3],false) - log(p))) < tol);
+B = [0 0; -1 2; 0 2; 3 3; -Inf 0; -5 -1; 1 2];
+p = [q; (1-q)*(F(2)-F(-1))+q; (1-q)*(F(2)-F(0))+q; (1-q)*f(3); (1-q)*F(0); (1-q)*(F(-1)-F(-5)); (1-q)*(F(2)-F(1))];
+T = tcheck(T, 'LL by hand: normal + spike ([0 0] = p, 0 in [l,u) adds p: [0 2) yes, [-Inf 0) no)', max(abs(LL(B,0,true,[mu s -0.3],false) - log(p))) < tol);
 
 % 3. Logistic + censoring at 0 (Kristrom)
 mu = 3; s = 4; F = @(x) 1./(1+exp(-(x-mu)/s)); f = @(x) exp(-(x-mu)/s)./(s*(1+exp(-(x-mu)/s)).^2);
-B = [0 0; -Inf 0; -5 0; 0 4; 2 2; 4 Inf; -2 3];
-p = [F(0); F(0); F(0); F(4)-F(0); f(2); 1-F(4); F(3)];
-T = tcheck(T, 'LL by hand: logistic + censoring at 0 ([0 0], (-Inf,0], (-5,0] = F(0); (l<0,u] = F(u))', max(abs(LL(B,1,false,[mu s],true) - log(p))) < tol);
+B = [0 0; 0 4; 2 2; 4 Inf; -2 3; 1 3];
+p = [F(0); F(4); f(2); 1-F(4); F(3); F(3)-F(1)];
+T = tcheck(T, 'LL by hand: logistic + censoring at 0 ([0 0] = F(0); [0 4) = F(4), including the mass at 0)', max(abs(LL(B,1,false,[mu s],true) - log(p))) < tol);
 
 % 4. Logistic + censoring at 0 + zero inflation
 q = normcdf(0.4);
-p = [q+(1-q)*F(0); q+(1-q)*F(0); q+(1-q)*F(0); (1-q)*(F(4)-F(0)); (1-q)*f(2); (1-q)*(1-F(4)); q+(1-q)*F(3)];
+p = [q+(1-q)*F(0); q+(1-q)*F(4); (1-q)*f(2); (1-q)*(1-F(4)); q+(1-q)*F(3); (1-q)*(F(3)-F(1))];
 T = tcheck(T, 'LL by hand: logistic + censoring + spike (zero: p + (1-p)F(0))', max(abs(LL(B,1,true,[mu s 0.4],true) - log(p))) < tol);
 
 % 5. Lognormal hurdle (spike)
 m = 2; s = 0.7; F = @(x) logncdf(x, m, s); f = @(x) lognpdf(x, m, s); q = normcdf(-0.5);
-B = [0 0; 0 5; 2 2; 5 Inf; -Inf 3];
-p = [q; (1-q)*F(5); (1-q)*f(2); (1-q)*(1-F(5)); q+(1-q)*F(3)];
-T = tcheck(T, 'LL by hand: lognormal + spike (hurdle)', max(abs(LL(B,11,true,[m s -0.5],false) - log(p))) < tol);
+B = [0 0; 0 5; 2 2; 5 Inf; -Inf 3; 1 5];
+p = [q; q+(1-q)*F(5); (1-q)*f(2); (1-q)*(1-F(5)); q+(1-q)*F(3); (1-q)*(F(5)-F(1))];
+T = tcheck(T, 'LL by hand: lognormal + spike (hurdle), [0 5) includes the spike', max(abs(LL(B,11,true,[m s -0.5],false) - log(p))) < tol);
 
 % 6. Weibull with shape < 1 (infinite density at 0) + spike: an exact zero is p, not p + density
 q = normcdf(-1);
@@ -42,17 +42,17 @@ v = LL([0 0; 1 2], 13, true, [3 0.7 -1], false);
 p = [q; (1-q)*(wblcdf(2,3,0.7)-wblcdf(1,3,0.7))];
 T = tcheck(T, 'LL by hand: Weibull (shape 0.7) + spike, [0 0] = p (density at 0 is infinite)', max(abs(v - log(p))) < tol);
 
-% 7. Poisson + spike (ZIP): intervals (l, u] on the integers, exact counts = pmf
+% 7. Poisson + spike (ZIP): intervals [l, u) on the integers, exact counts = pmf
 lam = 2.5; q = normcdf(-0.7); F = @(x) poisscdf(x, lam); g = @(x) poisspdf(x, lam);
 B = [0 0; 1 3; 0 2; 2 2; 0.5 2.5; 4 Inf; 3 5; -Inf 2];
-p = [q+(1-q)*g(0); (1-q)*(F(3)-F(1)); (1-q)*(F(2)-F(0)); (1-q)*g(2); (1-q)*(F(2)-F(0)); (1-q)*(1-F(4)); (1-q)*(F(5)-F(3)); q+(1-q)*F(2)];
-T = tcheck(T, 'LL by hand: Poisson + spike (ZIP), (l,u] on integers: [1 3] = F(3)-F(1), [3 5] = F(5)-F(3), [0 2] without spike', max(abs(LL(B,31,true,[lam -0.7],false) - log(p))) < tol);
+p = [q+(1-q)*g(0); (1-q)*(F(2)-F(0)); q+(1-q)*F(1); (1-q)*g(2); (1-q)*(F(2)-F(0)); (1-q)*(1-F(3)); (1-q)*(F(4)-F(2)); q+(1-q)*F(1)];
+T = tcheck(T, 'LL by hand: Poisson + spike (ZIP), [l,u) on integers: [1 3) = {1,2}, [3 5) = {3,4}, [0 2) with spike', max(abs(LL(B,31,true,[lam -0.7],false) - log(p))) < tol);
 
 % 8. Negative binomial, no spike: the same interval semantics whatever the values
 r = 3; pp = 0.4; F = @(x) nbincdf(x, r, pp);
 B = [1 1; 1 2; 10 12; 0 0];
-p = [nbinpdf(1,r,pp); F(2)-F(1); F(12)-F(10); nbinpdf(0,r,pp)];
-T = tcheck(T, 'LL by hand: negative binomial, [1 2] = F(2)-F(1), [10 12] = F(12)-F(10)', max(abs(LL(B,32,false,[r pp],false) - log(p))) < tol);
+p = [nbinpdf(1,r,pp); F(1)-F(0); F(11)-F(9); nbinpdf(0,r,pp)];
+T = tcheck(T, 'LL by hand: negative binomial, [1 2) = {1}, [10 12) = {10,11}', max(abs(LL(B,32,false,[r pp],false) - log(p))) < tol);
 
 % 9. Covariates in the distribution and in the spike, observation weights
 X = [0; 1; -1];
