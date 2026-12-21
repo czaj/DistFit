@@ -1,14 +1,10 @@
 function p = TruncNormPDF(x, mu, sigma, a, b)
+% density of the normal distribution N(mu, sigma^2) truncated to [a, b], evaluated at x (0 outside [a, b]):
+% phi((x-mu)/sigma) / sigma / (Phi((b-mu)/sigma) - Phi((a-mu)/sigma))
+%         mu - location (mean of the untruncated normal)
+%         sigma - scale (st.dev. of the untruncated normal)
+%         a - lower truncation point
+%         b - upper truncation point
 
-% save TruncNormCDF_tmp
-% return
-
-%         mu - mean
-%         sigma - st.dev. 
-%         a - lower bound
-%         b - upper bound
-
-
-p = pdf('Normal',(x-mu)./sigma,mu,sigma) ./ ...
-    (sigma.*(cdf('Normal',(b-mu)./sigma,mu,sigma) - cdf('Normal',(a-mu)./sigma,mu,sigma)));
-
+p = normpdf((x-mu)./sigma) ./ (sigma.*(normcdf((b-mu)./sigma) - normcdf((a-mu)./sigma)));
+p(x < a | x > b) = 0;
