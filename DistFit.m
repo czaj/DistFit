@@ -30,22 +30,38 @@ elseif ~any(dist == [0:6,10:23,31:32])
     error('Unsupported distribution type')
 end
 
+% Mass at 0 - two independent switches:
+% INPUT.Spike = 1   - zero inflation: with probability p (probit, with covariates if X is given) WTP = 0
+% INPUT.Censor0 = 1 - censoring at 0: observed WTP = max(WTP*,0), so P(WTP = 0) includes F(0) (Kristrom 1997, Tobit);
+%                     distributions defined on the whole real line only (dist = 0-6)
+% INPUT.Spike = 2   - shorthand for INPUT.Spike = 0 with INPUT.Censor0 = 1
 if ~isfield(INPUT,'Spike') || isempty(INPUT.Spike)
     INPUT.Spike = false;
 end
-SpikeCens = false; % INPUT.Spike = 2: spike at 0 by censoring the distribution at 0 (Kristrom 1997), no additional parameter
-if ~islogical(INPUT.Spike)
-    if any(INPUT.Spike == [0,1])
-        INPUT.Spike = (INPUT.Spike==1);
-    elseif isscalar(INPUT.Spike) && INPUT.Spike == 2
-        if ~any(dist == 0:6)
-            error('INPUT.Spike = 2 (spike at 0 by censoring) requires a distribution defined on the whole real line (dist = 0-6)')
-        end
-        SpikeCens = true;
-        INPUT.Spike = false; % no separate spike parameter - the probability of 0 is F(0)
-    else
-        error('INPUT.Spike value not logical')
+if ~isfield(INPUT,'Censor0') || isempty(INPUT.Censor0)
+    Censor0Given = false;
+    INPUT.Censor0 = false;
+else
+    Censor0Given = true;
+end
+if ~isscalar(INPUT.Spike) || ~any(double(INPUT.Spike) == [0,1,2])
+    error('INPUT.Spike must be 0 (no spike), 1 (zero inflation) or 2 (censoring at 0, same as INPUT.Censor0 = 1)')
+end
+if ~isscalar(INPUT.Censor0) || ~any(double(INPUT.Censor0) == [0,1])
+    error('INPUT.Censor0 must be 0 or 1')
+end
+if double(INPUT.Spike) == 2
+    if Censor0Given && double(INPUT.Censor0) == 0
+        error('INPUT.Spike = 2 means censoring at 0 without zero inflation - it cannot be combined with INPUT.Censor0 = 0')
     end
+    INPUT.Spike = false;
+    INPUT.Censor0 = true;
+else
+    INPUT.Spike = (double(INPUT.Spike) == 1);
+    INPUT.Censor0 = (double(INPUT.Censor0) == 1);
+end
+if INPUT.Censor0 && ~any(dist == 0:6)
+    error('Censoring at 0 (INPUT.Censor0 = 1 or INPUT.Spike = 2) requires a distribution defined on the whole real line (dist = 0-6)')
 end
 if ~isfield(INPUT,'SimStats') || isempty(INPUT.SimStats)
     INPUT.SimStats = false;
@@ -88,8 +104,16 @@ elseif any(INPUT.bounds(:,1) > INPUT.bounds(:,2))
     %     INPUT.bounds(:,2) = max(INPUT.bounds,[],2);
 end
 
-if any(dist == [10:21,31:32]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0) || (INPUT.Spike && any(INPUT.bounds(:,2) < 0)))
+if INPUT.Censor0 && any(INPUT.bounds(:,2) < 0)
+    error('With censoring at 0 (INPUT.Censor0 = 1 or INPUT.Spike = 2) WTP cannot be negative - some upper bounds are below 0')
+end
+
+if any(dist == [10:21,23,31:32]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0) || (INPUT.Spike && any(INPUT.bounds(:,2) < 0)))
     cprintf(rgb('DarkOrange'), 'WARNING: Data contains observations not consistent with the distribution type (upper bound = zero or negative) \n')
+end
+
+if any(dist == [31,32]) && any(INPUT.bounds(isfinite(INPUT.bounds)) ~= round(INPUT.bounds(isfinite(INPUT.bounds))))
+    cprintf(rgb('DarkOrange'), 'WARNING: Non-integer bounds with a discrete distribution - [l, u] is read as the integers from ceil(l) to floor(u) \n')
 end
 
 % if any(dist == [31:32]) && ~isinteger(INPUT.bounds(isfinite(INPUT.bounds))) % also 32?
@@ -107,23 +131,7 @@ end
 %     INPUT.bounds(INPUT.bounds(:,1)==-Inf,1) = min([INPUT.bounds(isfinite(INPUT.bounds));0]);
 %     INPUT.bounds(:,2) = max(INPUT.bounds,[],2);
 % end
-if dist == 21 && any(INPUT.bounds(:,2) == Inf)
-    cprintf(rgb('DarkOrange'), 'WARNING: Inf upper bounds not consistent with Johnson SB distribution - censoring to maximum finite bound\n')
-    INPUT.bounds(INPUT.bounds(:,2)==Inf,2) = max(INPUT.bounds(isfinite(INPUT.bounds)));
-    %    INPUT.bounds(:,1) = min(INPUT.bounds,[],2);
-end
-if dist == 5 && any(INPUT.bounds(:,2) == Inf)
-    cprintf(rgb('DarkOrange'), 'WARNING: Inf upper bounds not consistent with Uniform distribution - censoring to maximum finite bound\n')
-    INPUT.bounds(INPUT.bounds(:,2)==Inf,2) = max(INPUT.bounds(isfinite(INPUT.bounds)));
-%    INPUT.bounds(:,1) = min(INPUT.bounds,[],2);
-end
-
-if SpikeCens % observed WTP = max(WTP*,0): an observation with upper bound 0 contributes P(WTP* <= 0) = F(0)
-    if any(INPUT.bounds(:,2) < 0)
-        cprintf(rgb('DarkOrange'), 'WARNING: Data contains observations with negative upper bounds, not consistent with WTP censored at 0 \n')
-    end
-    INPUT.bounds(INPUT.bounds(:,2) == 0,1) = -Inf;
-end
+% Uniform and Johnson SB: observations with upper bound Inf (WTP > l) are kept - the support only has to reach above l
 
 
 % this is temporary:
@@ -215,7 +223,7 @@ if INPUT.Spike
     % the spike starts at the share of zeros (at least 0.1)
     Zero_tmp = INPUT.bounds(:,2) == 0 & INPUT.bounds(:,1) <= 0;
     bounds_tmp = INPUT.bounds(~Zero_tmp,:);
-    pSpike = norminv(max(mean(Zero_tmp),0.1),0,1);
+    pSpike = min(norminv(max(mean(Zero_tmp),0.1),0,1),7); % within the bounds of the spike index (+-8)
 else
     bounds_tmp = INPUT.bounds;
     pSpike = [];
@@ -433,37 +441,22 @@ Distributions = {...
 cprintf('Fitting ')
 cprintf('*blue',[Distributions{[Distributions{:,1}]==dist,2},' '])
 cprintf('distribution')
+Spec_tmp = {};
 if INPUT.Spike
-    if numX>0
-        cprintf(' with ')
-        cprintf('*blue','spike ')
-        cprintf('density at 0 and ')
-        cprintf('*blue',[num2str(numX),' '])
-        cprintf('covariate(s) of distribution parameters.\n\n')
-    else
-        cprintf(' with ')
-        cprintf('*blue','spike ')
-        cprintf('density at 0.\n\n')
-    end
-elseif SpikeCens
-    cprintf(' with ')
-    cprintf('*blue','spike ')
-    cprintf('at 0 by censoring, P(WTP = 0) = F(0)')
-    if numX>0
-        cprintf(', and ')
-        cprintf('*blue',[num2str(numX),' '])
-        cprintf('covariate(s) of distribution parameters.\n\n')
-    else
-        cprintf('.\n\n')
-    end
+    Spec_tmp{end+1} = 'spike at 0 (zero inflation)';
+end
+if INPUT.Censor0
+    Spec_tmp{end+1} = 'censoring at 0 (observed WTP = max(WTP*,0))';
+end
+if numX > 0
+    Spec_tmp{end+1} = [num2str(numX),' covariate(s) of distribution parameters'];
+end
+if isempty(Spec_tmp)
+    cprintf('.\n\n')
 else
-    if numX>0
-        cprintf(' with ')
-        cprintf('*blue',[num2str(numX),' '])
-        cprintf('covariate(s) of distribution parameters.\n\n')
-    else
-        cprintf('.\n\n')
-    end
+    cprintf(' with ')
+    cprintf('*blue',strjoin(Spec_tmp,', '))
+    cprintf('.\n\n')
 end
 if numBActive < numB
     cprintf(['Parameters fixed at their starting values (INPUT.BActive = 0): ',num2str(numB-numBActive),' out of ',num2str(numB),'.\n\n'])
@@ -480,6 +473,8 @@ end
 % to start below it.
 LBc = INPUT.bounds(:,1);
 LBc(LBc == -Inf) = INPUT.bounds(LBc == -Inf,2);
+UBc = INPUT.bounds(:,2); % likewise, for an observation with upper bound Inf the support only has to end above the lower bound
+UBc(UBc == Inf) = INPUT.bounds(UBc == Inf,1);
 
 switch dist
     
@@ -508,7 +503,7 @@ switch dist
         A = [A; -[zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
         C = [LBc; ... % min <= lower bound
-            -INPUT.bounds(:,2)]; % max >= upper bound
+            -UBc]; % max >= upper bound
     case 6 % Johnson SU: gamma, delta>0, mi, sigma>0; (ExpB is handled below by nonlinear constraints)
         A = [zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),2), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*2), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];
@@ -544,7 +539,7 @@ switch dist
             zeros(size(INPUT.bounds,1),numX*2), INPUT.X, INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
         C = [zeros(size(INPUT.bounds,1),1);...
             LBc;...
-            -INPUT.bounds(:,2)];
+            -UBc];
     case 22 % Johnson SL: gamma, delta>0, mi<lbound, sigma>0
         A = -[zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),2), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*2), zeros(size(INPUT.bounds,1),numX*INPUT.Spike)];
@@ -563,6 +558,14 @@ switch dist
         A = [A; [zeros(size(INPUT.bounds,1),1), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),INPUT.Spike), ...
             zeros(size(INPUT.bounds,1),numX), INPUT.X, zeros(size(INPUT.bounds,1),numX*INPUT.Spike)]];
         C = [zeros(2*size(INPUT.bounds,1),1);ones(size(INPUT.bounds,1),1)];
+end
+
+% spike index (probit) kept within [-8, 8] for each observation (spike probability between 6e-16 and 1 - 6e-16):
+% outside this range its gradient vanishes and the optimizer cannot return
+if INPUT.Spike
+    ASpike_tmp = [zeros(size(INPUT.bounds,1),numDistParam), ones(size(INPUT.bounds,1),1), zeros(size(INPUT.bounds,1),numDistParam*numX), INPUT.X];
+    A = [A; ASpike_tmp; -ASpike_tmp];
+    C = [C; 8*ones(2*size(INPUT.bounds,1),1)];
 end
 
 % constraints that can never bind (C = Inf) are dropped
@@ -588,7 +591,17 @@ if any(NonLin_tmp)
 else
     nonlcon = [];
 end
-LLfun = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive));
+% with a single parameter to estimate fmincon misreads a one-column A ("Row dimension of A is inconsistent with
+% length of b") - the linear constraints are then passed as bounds
+LBb = [];
+UBb = [];
+if size(A,2) == 1 && ~isempty(A)
+    LBb = max([-Inf; C(A < 0)./A(A < 0)]);
+    UBb = min([Inf; C(A > 0)./A(A > 0)]);
+    A = [];
+    C = [];
+end
+LLfun = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,INPUT.RealMin,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive),INPUT.Censor0);
 Results.b0 = b0(:); % starting values (full parameter vector; fixed parameters stay at these values)
 
 
@@ -605,7 +618,7 @@ if  isfield(INPUT,'Algorithm') && ~isempty(INPUT.Algorithm) && isequal(INPUT.Alg
 
 else
     
-    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LLfun(b)), b0(INPUT.BActive),A,C,[],[],[],[],nonlcon,INPUT.OptimOpt);
+    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LLfun(b)), b0(INPUT.BActive),A,C,[],[],LBb,UBb,nonlcon,INPUT.OptimOpt);
 
 end
 
@@ -624,7 +637,9 @@ end
 Results.beta = Results.beta(:); % active parameters only (until the covariance matrix is computed)
 Results.fval = -Results.fval;
 Results.RealMin = INPUT.RealMin;
-Results.SpikeCensored = SpikeCens;
+Results.Spike = INPUT.Spike; % zero inflation
+Results.Censor0 = INPUT.Censor0; % censoring at 0
+Results.SpikeCensored = INPUT.Censor0; % kept for compatibility (INPUT.Spike = 2)
 Results.BActive = INPUT.BActive;
 
 % Covariance matrix of the estimates (inverse of Results.hess):
@@ -888,8 +903,8 @@ Results.ModelDiagnostics = [Results.fval; (2*numBActive-2*Results.fval)/size(INP
 %% display the results
 
 cprintf('\n\nFitted '); cprintf('*blue',[Distributions{[Distributions{:,1}]==dist,2},' ']); cprintf('distribution parameters:\n')
-if SpikeCens
-    cprintf('(spike at 0 by censoring: P(WTP = 0) = F(0); descriptive statistics refer to max(WTP,0))\n')
+if INPUT.Censor0
+    cprintf('(censoring at 0: observed WTP = max(WTP*,0), P(WTP = 0) includes F(0); descriptive statistics refer to the observed WTP)\n')
 end
 
 [~,mCW1] = CellColumnWidth(R_out(4:4+numX,:)); % width and max width of each column
@@ -998,7 +1013,7 @@ fprintf('%-*s% *.*f\n',mCW2(1)+spacing+spacing2,R_out{9+numX,1}, mCW2(2)+precisi
 fprintf('%-*s% *d\n',mCW2(1)+spacing+spacing2,R_out{10+numX,1}, mCW2(2),R_out{10+numX,2})
 fprintf('%-*s% *d\n',mCW2(1)+spacing+spacing2,R_out{11+numX,1}, mCW2(2),R_out{11+numX,2})
 
-Results.stats = NaN(4,12+INPUT.Spike); % filled in by SimStats
+Results.stats = NaN(4,12+(INPUT.Spike || INPUT.Censor0)+INPUT.Spike); % filled in by SimStats
 
 % save sim_tmp
 % return
@@ -1160,7 +1175,7 @@ if INPUT.SimStats
             Bmtx(~isnan(Bmtx) & tSpike) = 0;
         end
 
-        if (isfield(INPUT,'Censor0') && INPUT.Censor0 == 1) || SpikeCens % SpikeCens: observed WTP = max(WTP,0)
+        if INPUT.Censor0 % observed WTP = max(WTP*,0)
             Bmtx(Bmtx<0) = 0;
         end
 % %         stats1 = [nanmean(Bmtx(:)) nanstd(Bmtx(:)) nanmedian(Bmtx(:)) quantile((Bmtx(:)),0.025) quantile((Bmtx(:)),0.975)];
@@ -1169,58 +1184,40 @@ if INPUT.SimStats
         % stats31 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.025,1);
         % stats32 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.975,1);
 
-        stats1 = nanmedian([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2),quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],1);
-        stats2 = nanstd([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],[],1);
-        stats31 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.025,1);
-        stats32 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.975,1);
-
-        stats = [stats1; stats2; stats31; stats32];
-        
-        % stats_out(1,2:7) = {'mean','s.d.','median','q0.025','q0.975','p(W <= 0)'};
+        % statistics of the simulated (observed) WTP for each parameter draw (rows of Bmtx); reported: median over the
+        % parameter draws (value), their standard deviation (s.e.) and 2.5% and 97.5% quantiles (95% c.i.)
+        StatsDraws = [nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)];
         stats_out(1,2:7+6) = {'mean','s.d.','median','q0.025','q0.1','q0.25','q0.33','q0.66','q0.75','q0.9','q0.975','p(W <= 0)'};
-               
-        if INPUT.Spike
-            stats = [stats, [mean(pSpike); std(pSpike); quantile(pSpike,0.025); quantile(pSpike,0.975)]];
-            stats_out(1,8) = {'p.spike'};
+        stats = [nanmedian(StatsDraws,1); nanstd(StatsDraws,[],1); quantile(StatsDraws,0.025,1); quantile(StatsDraws,0.975,1)];
+        if INPUT.Spike % probability of the spike (structural zero), column 13 as before
+            stats = [stats, [mean(pSpike); std(pSpike); quantile(pSpike,0.025); quantile(pSpike,0.975)]]; %#ok<AGROW>
+            stats_out(1,end+1) = {'p.spike'};
+        end
+        if INPUT.Spike || INPUT.Censor0 % model with a mass at 0: probability of WTP = 0 (last column)
+            P0Draws = nanmean(Bmtx==0,2);
+            stats = [stats, [nanmedian(P0Draws); nanstd(P0Draws); quantile(P0Draws,0.025); quantile(P0Draws,0.975)]]; %#ok<AGROW>
+            stats_out(1,end+1) = {'p(W = 0)'};
         end
         
-        % nanmedian(nanmean(Bmtx==0,2))
-        
         stats_out(2:5,1) = {'value','s.e.','lower 95% c.i.','upper 95% c.i.'};
-        stats_out(2:5,2:7+6+INPUT.Spike) = num2cell(stats);
+        stats_out(2:5,2:size(stats,2)+1) = num2cell(stats);
         
         Results.stats = stats;
         Results.stats_out = stats_out;       
        
-        % save tmp1
-        % return
-        
         fprintf('\n\n%s\n','Fitted distribution descriptive statistics:')
-        
-        % [~,mCW3] = CellColumnWidth(stats_out); % width and max width of each column
-        % if INPUT.Spike
-        %     fprintf('%*s%*s%*s%*s%*s%*s%*s%*s\n',mCW3(1)+spacing2,stats_out{1,1}, mCW3(2)+spacing2+precision,stats_out{1,2}, mCW3(3)+spacing2+precision,stats_out{1,3}, mCW3(4)+spacing2+precision,stats_out{1,4}, mCW3(5)+spacing2+precision,stats_out{1,5}, mCW3(6)+spacing2+precision,stats_out{1,6}, mCW3(7)+spacing2+precision,stats_out{1,7}, mCW3(8)+spacing2+precision,stats_out{1,8})
-        %     for j = 2:size(stats_out,1)
-        %         fprintf('%-*s% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f\n',mCW3(1)+spacing2,stats_out{j,1}, mCW3(2)+spacing2+precision,precision,stats_out{j,2}, mCW3(3)+spacing2+precision,precision,stats_out{j,3}, mCW3(4)+spacing2+precision,precision,stats_out{j,4}, mCW3(5)+spacing2+precision,precision,stats_out{j,5}, mCW3(6)+spacing2+precision,precision,stats_out{j,6}, mCW3(7)+spacing2+precision,precision,stats_out{j,7}, mCW3(8)+spacing2+precision,precision,stats_out{j,8})
-        %     end
-        % else
-        %     fprintf('%*s%*s%*s%*s%*s%*s%*s\n',mCW3(1)+spacing2,stats_out{1,1}, mCW3(2)+spacing2+precision,stats_out{1,2}, mCW3(3)+spacing2+precision,stats_out{1,3}, mCW3(4)+spacing2+precision,stats_out{1,4}, mCW3(5)+spacing2+precision,stats_out{1,5}, mCW3(6)+spacing2+precision,stats_out{1,6}, mCW3(7)+spacing2+precision,stats_out{1,7})
-        %     for j = 2:size(stats_out,1)
-        %         fprintf('%-*s% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f\n',mCW3(1)+spacing2,stats_out{j,1}, mCW3(2)+spacing2+precision,precision,stats_out{j,2}, mCW3(3)+spacing2+precision,precision,stats_out{j,3}, mCW3(4)+spacing2+precision,precision,stats_out{j,4}, mCW3(5)+spacing2+precision,precision,stats_out{j,5}, mCW3(6)+spacing2+precision,precision,stats_out{j,6}, mCW3(7)+spacing2+precision,precision,stats_out{j,7})
-        %     end
-        % end
-
         [~,mCW3] = CellColumnWidth(stats_out); % width and max width of each column
-        if INPUT.Spike
-            fprintf('%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s\n',mCW3(1)+spacing2,stats_out{1,1}, mCW3(2)+spacing2+precision,stats_out{1,2}, mCW3(3)+spacing2+precision,stats_out{1,3}, mCW3(4)+spacing2+precision,stats_out{1,4}, mCW3(5)+spacing2+precision,stats_out{1,5}, mCW3(6)+spacing2+precision,stats_out{1,6}, mCW3(7)+spacing2+precision,stats_out{1,7}, mCW3(8)+spacing2+precision,stats_out{1,8}, mCW3(9)+spacing2+precision,stats_out{1,9}, mCW3(10)+spacing2+precision,stats_out{1,10}, mCW3(11)+spacing2+precision,stats_out{1,11}, mCW3(12)+spacing2+precision,stats_out{1,12}, mCW3(13)+spacing2+precision,stats_out{1,13}, mCW3(14)+spacing2+precision,stats_out{1,14})
-            for j = 2:size(stats_out,1)
-                fprintf('%-*s% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f\n',mCW3(1)+spacing2,stats_out{j,1}, mCW3(2)+spacing2+precision,precision,stats_out{j,2}, mCW3(3)+spacing2+precision,precision,stats_out{j,3}, mCW3(4)+spacing2+precision,precision,stats_out{j,4}, mCW3(5)+spacing2+precision,precision,stats_out{j,5}, mCW3(6)+spacing2+precision,precision,stats_out{j,6}, mCW3(7)+spacing2+precision,precision,stats_out{j,7}, mCW3(8)+spacing2+precision,precision,stats_out{j,8}, mCW3(9)+spacing2+precision,precision,stats_out{j,9}, mCW3(10)+spacing2+precision,precision,stats_out{j,10}, mCW3(11)+spacing2+precision,precision,stats_out{j,11}, mCW3(12)+spacing2+precision,precision,stats_out{j,12}, mCW3(13)+spacing2+precision,precision,stats_out{j,13}, mCW3(14)+spacing2+precision,precision,stats_out{j,14})
+        fprintf('%*s',mCW3(1)+spacing2,stats_out{1,1})
+        for k = 2:size(stats_out,2)
+            fprintf('%*s',mCW3(k)+spacing2+precision,stats_out{1,k})
+        end
+        fprintf('\n')
+        for j = 2:size(stats_out,1)
+            fprintf('%-*s',mCW3(1)+spacing2,stats_out{j,1})
+            for k = 2:size(stats_out,2)
+                fprintf('% *.*f',mCW3(k)+spacing2+precision,precision,stats_out{j,k})
             end
-        else
-            fprintf('%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s%*s\n',mCW3(1)+spacing2,stats_out{1,1}, mCW3(2)+spacing2+precision,stats_out{1,2}, mCW3(3)+spacing2+precision,stats_out{1,3}, mCW3(4)+spacing2+precision,stats_out{1,4}, mCW3(5)+spacing2+precision,stats_out{1,5}, mCW3(6)+spacing2+precision,stats_out{1,6}, mCW3(7)+spacing2+precision,stats_out{1,7}, mCW3(8)+spacing2+precision,stats_out{1,8}, mCW3(9)+spacing2+precision,stats_out{1,9}, mCW3(10)+spacing2+precision,stats_out{1,10}, mCW3(11)+spacing2+precision,stats_out{1,11}, mCW3(12)+spacing2+precision,stats_out{1,12}, mCW3(13)+spacing2+precision,stats_out{1,13})
-            for j = 2:size(stats_out,1)
-                fprintf('%-*s% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f% *.*f\n',mCW3(1)+spacing2,stats_out{j,1}, mCW3(2)+spacing2+precision,precision,stats_out{j,2}, mCW3(3)+spacing2+precision,precision,stats_out{j,3}, mCW3(4)+spacing2+precision,precision,stats_out{j,4}, mCW3(5)+spacing2+precision,precision,stats_out{j,5}, mCW3(6)+spacing2+precision,precision,stats_out{j,6}, mCW3(7)+spacing2+precision,precision,stats_out{j,7}, mCW3(8)+spacing2+precision,precision,stats_out{j,8}, mCW3(9)+spacing2+precision,precision,stats_out{j,9}, mCW3(10)+spacing2+precision,precision,stats_out{j,10}, mCW3(11)+spacing2+precision,precision,stats_out{j,11}, mCW3(12)+spacing2+precision,precision,stats_out{j,12}, mCW3(13)+spacing2+precision,precision,stats_out{j,13})
-            end
+            fprintf('\n')
         end
 
 %         if isfield(INPUT,'PlotDist') && ~isempty(INPUT.PlotDist) && INPUT.PlotDist == 1
