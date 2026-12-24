@@ -72,9 +72,14 @@ Exact = (l == u);
 
 Dens = false(n,1); % observations contributing a density
 if any(dist == [31,32]) % discrete: intervals [l, u) on the integers, P(ceil(l) <= WTP <= ceil(u)-1); exact y: pmf(y)
-    dp = DistCDF(dist,ceil(u)-1,bDist) - DistCDF(dist,ceil(l)-1,bDist);
+    Fl = DistCDF(dist,ceil(l)-1,bDist);
+    dp = DistCDF(dist,ceil(u)-1,bDist) - Fl;
+    Up = ~Exact & Fl > 0.5; % intervals in the upper tail: from the upper-tail probabilities (see the continuous case)
+    if any(Up)
+        dp(Up) = DistCDF(dist,ceil(l(Up))-1,bDist(Up,:),'upper') - DistCDF(dist,ceil(u(Up))-1,bDist(Up,:),'upper');
+    end
     if any(Exact)
-        dp(Exact) = DistCDF(dist,floor(u(Exact)),bDist(Exact,:)) - DistCDF(dist,ceil(u(Exact))-1,bDist(Exact,:)); % 0 for non-integer y
+        dp(Exact) = DistPDF(dist,u(Exact),bDist(Exact,:)); % pmf (0 for non-integer y); not F(y) - F(y-1), which has no digits left for a count far in the upper tail
     end
     Hit0 = (~Exact & (l <= 0) & (u > 0)) | (Exact & (u == 0)); % 0 in [l, u), or an exact zero
 else % continuous: intervals [l, u)
@@ -88,6 +93,14 @@ else % continuous: intervals [l, u)
         Fl(l <= 0) = 0;
     end
     dp(~Exact) = Fu(~Exact) - Fl(~Exact);
+    % Intervals in the upper tail: F(u) - F(l) is a difference of two numbers close to 1, which moves in steps of
+    % 1.1e-16 - a probability below about 1e-10 becomes a staircase in the parameters and one below 1e-16 is 0, so
+    % the optimizer stalls on observations that the distribution fits badly. There the probability is taken from
+    % the upper-tail probabilities S = 1 - F, computed directly: S(l) - S(u).
+    Up = ~Exact & Fl > 0.5;
+    if any(Up)
+        dp(Up) = DistCDF(dist,l(Up),bDist(Up,:),'upper') - DistCDF(dist,u(Up),bDist(Up,:),'upper');
+    end
     Dens = Exact & ~Zero0;
     if any(Dens)
         dp(Dens) = DistPDF(dist,u(Dens),bDist(Dens,:));
@@ -113,55 +126,61 @@ end
 end
 
 
-function F = DistCDF(dist,x,P)
-% CDF of the latent WTP at x (n x 1) for parameters P (n x numDistParam)
+function F = DistCDF(dist,x,P,tail)
+% CDF of the latent WTP at x (n x 1) for parameters P (n x numDistParam); with tail = 'upper' the upper-tail
+% probability 1 - F, computed directly (accurate where F is close to 1)
+if nargin < 4
+    tail = {};
+else
+    tail = {tail};
+end
 switch dist
     case 0 % Normal % mu, sigma>0
-        F = cdf('Normal',x,P(:,1),P(:,2));
+        F = cdf('Normal',x,P(:,1),P(:,2),tail{:});
     case 1 % Logistic % mu, sigma>0
-        F = cdf('Logistic',x,P(:,1),P(:,2));
+        F = cdf('Logistic',x,P(:,1),P(:,2),tail{:});
     case 2 % Extreme Value % mu, sigma>0
-        F = cdf('Extreme Value',x,P(:,1),P(:,2));
+        F = cdf('Extreme Value',x,P(:,1),P(:,2),tail{:});
     case 3 % Generalized Extreme Value % k, sigma>0, mu
-        F = cdf('Generalized Extreme Value',x,P(:,1),P(:,2),P(:,3));
+        F = cdf('Generalized Extreme Value',x,P(:,1),P(:,2),P(:,3),tail{:});
     case 4 % tLocationScale % mu, sigma>0, nu>0
-        F = cdf('tLocationScale',x,P(:,1),P(:,2),P(:,3));
+        F = cdf('tLocationScale',x,P(:,1),P(:,2),P(:,3),tail{:});
     case 5 % Uniform % min, max
-        F = cdf('Uniform',x,P(:,1),P(:,2));
+        F = cdf('Uniform',x,P(:,1),P(:,2),tail{:});
     case 6 % Johnson SU % gamma, delta>0, xi, lambda>0
-        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SU');
+        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SU',tail{:});
     case 10 % Exponential % mu>0
-        F = cdf('Exponential',x,P(:,1));
+        F = cdf('Exponential',x,P(:,1),tail{:});
     case 11 % Lognormal % mu, sigma>0
-        F = cdf('Lognormal',x,P(:,1),P(:,2));
+        F = cdf('Lognormal',x,P(:,1),P(:,2),tail{:});
     case 12 % Loglogistic % mu>0, sigma>0
-        F = cdf('Loglogistic',x,P(:,1),P(:,2));
+        F = cdf('Loglogistic',x,P(:,1),P(:,2),tail{:});
     case 13 % Weibull % A>0, B>0
-        F = cdf('Weibull',x,P(:,1),P(:,2));
+        F = cdf('Weibull',x,P(:,1),P(:,2),tail{:});
     case 14 % Rayleigh % B>0
-        F = cdf('Rayleigh',x,P(:,1));
+        F = cdf('Rayleigh',x,P(:,1),tail{:});
     case 15 % Gamma % a>0, b>0
-        F = cdf('Gamma',x,P(:,1),P(:,2));
+        F = cdf('Gamma',x,P(:,1),P(:,2),tail{:});
     case 16 % BirnbaumSaunders % beta>0, gamma>0
-        F = cdf('BirnbaumSaunders',x,P(:,1),P(:,2));
+        F = cdf('BirnbaumSaunders',x,P(:,1),P(:,2),tail{:});
     case 17 % Generalized Pareto % k, sigma>0, theta
-        F = cdf('Generalized Pareto',x,P(:,1),P(:,2),P(:,3));
+        F = cdf('Generalized Pareto',x,P(:,1),P(:,2),P(:,3),tail{:});
     case 18 % InverseGaussian % mu>0, lambda>0 (cdf('InverseGaussian',...) does not accept vectors of parameters)
-        F = InvGaussCDF(x,P(:,1),P(:,2));
+        F = InvGaussCDF(x,P(:,1),P(:,2),tail{:});
     case 19 % Nakagami % mu>=0.5, omega>0
-        F = cdf('Nakagami',x,P(:,1),P(:,2));
+        F = cdf('Nakagami',x,P(:,1),P(:,2),tail{:});
     case 20 % Rician % s>=0, sigma>0
-        F = cdf('Rician',x,P(:,1),P(:,2));
+        F = cdf('Rician',x,P(:,1),P(:,2),tail{:});
     case 21 % Johnson SB % gamma, delta>0, xi, lambda>0
-        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SB');
+        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SB',tail{:});
     case 22 % Johnson SL % gamma, delta>0, xi, lambda>0
-        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SL');
+        F = JohnsonCDF(x,P(:,1),P(:,2),P(:,3),P(:,4),'SL',tail{:});
     case 23 % Truncated normal (truncated to [0, Inf)) % mu, sigma>0
-        F = TruncNormCDF(x,P(:,1),P(:,2),0,Inf);
+        F = TruncNormCDF(x,P(:,1),P(:,2),0,Inf,tail{:});
     case 31 % Poisson % lambda>0
-        F = cdf('Poisson',x,P(:,1));
+        F = cdf('Poisson',x,P(:,1),tail{:});
     case 32 % Negative Binomial % R>0, 0<P<1
-        F = cdf('Negative Binomial',x,P(:,1),P(:,2));
+        F = cdf('Negative Binomial',x,P(:,1),P(:,2),tail{:});
 end
 F = F(:);
 end
@@ -221,17 +240,23 @@ d = d(:);
 end
 
 
-function F = InvGaussCDF(x,mu,lambda)
+function F = InvGaussCDF(x,mu,lambda,tail)
 % CDF of the inverse Gaussian distribution (MATLAB parameterisation: mean mu, shape lambda), elementwise:
-% Phi(sqrt(lambda/x)*(x/mu - 1)) + exp(2*lambda/mu)*Phi(-sqrt(lambda/x)*(x/mu + 1)), the second term in logs
+% Phi(sqrt(lambda/x)*(x/mu - 1)) + exp(2*lambda/mu)*Phi(-sqrt(lambda/x)*(x/mu + 1)), the second term in logs;
+% with tail = 'upper' 1 - CDF: Phi(-sqrt(lambda/x)*(x/mu - 1)) - exp(2*lambda/mu)*Phi(-sqrt(lambda/x)*(x/mu + 1))
 x = x(:); mu = mu(:).*ones(size(x)); lambda = lambda(:).*ones(size(x));
 F = zeros(size(x));
 I = x > 0 & isfinite(x) & mu > 0 & lambda > 0;
 r = sqrt(lambda(I)./x(I));
 t2 = r.*(x(I)./mu(I) + 1); % >= 0
 logPhiNeg = log(0.5*erfcx(t2/sqrt(2))) - t2.^2/2; % log(Phi(-t2)), accurate for large t2
-F(I) = normcdf(r.*(x(I)./mu(I) - 1)) + exp(2*lambda(I)./mu(I) + logPhiNeg);
-F(x == Inf) = 1;
+if nargin > 3 && strcmp(tail,'upper')
+    F(x <= 0) = 1;
+    F(I) = normcdf(-r.*(x(I)./mu(I) - 1)) - exp(2*lambda(I)./mu(I) + logPhiNeg);
+else
+    F(I) = normcdf(r.*(x(I)./mu(I) - 1)) + exp(2*lambda(I)./mu(I) + logPhiNeg);
+    F(x == Inf) = 1;
+end
 F = min(max(F,0),1);
 F(~(mu > 0 & lambda > 0)) = NaN; % invalid parameters (as MATLAB's cdf)
 end

@@ -21,6 +21,19 @@ R2 = dfit(struct('bounds', [y y], 'HessEstFix', 2), 32, R.beta);
 rel = max(abs(R2.std - R1.std) ./ R1.std);
 T = tcheck(T, '(a) BHHH: HessEstFix = 2 (jacobianest) gives the s.e. of HessEstFix = 1 (finite differences)', ...
     R1.HessEstFix == 1 && R2.HessEstFix == 2 && rel < 1e-3, sprintf('max rel. diff. %.2g; s.e. %s', rel, mat2str(R2.std', 4)));
+
+% (b) interval probabilities in the upper tail: from the upper-tail probabilities, not F(u) - F(l)
+LL = @(bounds, dist, b) LL_DistFit(bounds, zeros(size(bounds,1),0), ones(size(bounds,1),1), dist, false, 0, false(numel(b),1), b, false);
+S = @(z) 0.5*erfc(z/sqrt(2));
+v = LL([7 7.5; 9 9.5; 9 Inf], 0, [0 1]);
+p = [S(7) - S(7.5); S(9) - S(9.5); S(9)];
+T = tcheck(T, '(b) normal, intervals 7 to 9.5 s.d. above the mean: log of the upper-tail difference', max(abs(v - log(p))) < 1e-10, sprintf('%s vs %s', mat2str(v', 8), mat2str(log(p)', 8)));
+v = LL([40 40; 30 45], 31, 3);
+p = [poisspdf(40, 3); poisscdf(29, 3, 'upper') - poisscdf(44, 3, 'upper')];
+T = tcheck(T, '(b) Poisson, a count and a class far in the upper tail: pmf and upper-tail difference', max(abs(v - log(p))) < 1e-10, sprintf('%s vs %s', mat2str(v', 8), mat2str(log(p)', 8)));
+v = LL([30 31; 50 60], 23, [1 2]);
+a = -1/2; p = [S((30-1)/2) - S((31-1)/2); S((50-1)/2) - S((60-1)/2)] / S(a);
+T = tcheck(T, '(b) truncated normal, intervals far in the upper tail', max(abs(v - log(p))) < 1e-9, sprintf('%s vs %s', mat2str(v', 8), mat2str(log(p)', 8)));
 end
 
 

@@ -1,4 +1,4 @@
-function p = JohnsonCDF(x, gamma, delta, xi, sigma, type)
+function p = JohnsonCDF(x, gamma, delta, xi, sigma, type, tail)
 
 % save Johnson_tmp
 % return
@@ -7,6 +7,11 @@ function p = JohnsonCDF(x, gamma, delta, xi, sigma, type)
 %         delta - shape parameter #2
 %         xi - location parameter
 %         sigma - scale parameter
+%         type - 'SU', 'SL' or 'SB'
+%         tail - optional: 'upper' returns the upper-tail probability 1 - CDF, computed directly
+%                (accurate where the CDF is close to 1)
+
+upper = nargin > 6 && strcmp(tail,'upper');
 
 if isscalar(gamma)
     gamma = repmat(gamma,size(x,1),1);
@@ -31,6 +36,26 @@ if isscalar(sigma)
 end
 if isvector(sigma) && size(sigma,1) ~= size(x,1)
     error('The length of the vector of the Johnson parameter sigma does not match the number of elements in x')
+end
+
+if upper % 1 - CDF = Phi(-z), 1 below the support and 0 above it
+    switch type
+        case 'SU' % unbounded
+            p = 0.5.*erfc((gamma+delta.*asinh((x-xi)./sigma))./(2^0.5));
+        case 'SL' % semi-bounded
+            p = ones(size(x));
+            ind = (x > xi) & (x < Inf);
+            p(ind) = 0.5.*erfc((gamma(ind)+delta(ind).*log((x(ind)-xi(ind))./sigma(ind)))./(2^0.5));
+            p(x == Inf) = 0;
+        case 'SB' % bounded
+            p = ones(size(x));
+            ind = (x > xi) & (x < xi + sigma);
+            p(ind) = 0.5.*erfc((gamma(ind)+delta(ind).*log((x(ind)-xi(ind))./(-x(ind)+xi(ind)+sigma(ind))))./(2^0.5));
+            p(x >= xi + sigma) = 0;
+        otherwise
+            error('Unknown distribution type. Possible options: SU, SL, SB');
+    end
+    return
 end
 
 switch type
