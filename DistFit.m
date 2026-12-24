@@ -647,8 +647,22 @@ if INPUT.HessEstFix == 0 && isequal(INPUT.Algorithm,'search')
     INPUT.HessEstFix = 1;
 end
 
+% The numerical derivatives of DERIVESTsuite (hessian, jacobianest) also evaluate the likelihood far from the estimates
+% (up to 100 times each parameter). With INPUT.RealMin = 1 every contribution is at the floor log(eps) there, on both
+% sides of the estimate, and such an exactly flat stretch is taken for a derivative of 0 known without error: mixed
+% second derivatives were set to 0 (standard errors as if the parameters were uncorrelated) and the scores of many
+% observations were 0 in the BHHH matrix. These two functions therefore get the likelihood without the floor (-Inf or
+% NaN far from the estimates, which they skip); contributions at the floor at the estimates stay constant, as before.
+LLfunD = LLfun;
+if INPUT.RealMin == 1
+    LLfun0 = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,0,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive),INPUT.Censor0);
+    LLhat = LLfun(Results.beta);
+    AtFloor = ~(LLfun0(Results.beta) == LLhat);
+    LLfunD = @(b) LLNoFloor(b,LLfun0,LLhat,AtFloor);
+end
+
 if INPUT.HessEstFix == 3
-    Results.hess = hessian(@(B) -sum(LLfun(B)),Results.beta);
+    Results.hess = hessian(@(B) -sum(LLfunD(B)),Results.beta);
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
     if err ~= 0
@@ -659,7 +673,7 @@ end
 
 if INPUT.HessEstFix == 2
 %     Results.jacobian2 = jacobianest(@(B) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,B),Results.beta);
-    jacobian = jacobianest(LLfun,Results.beta);
+    jacobian = jacobianest(LLfunD,Results.beta);
     Results.hess = jacobian'*jacobian;
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
@@ -1231,6 +1245,14 @@ function b = BActiveFill(bActive,b0,BActive)
 % full parameter vector: active parameters (BActive = 1) from bActive, fixed ones (BActive = 0) from b0
 b = b0;
 b(BActive) = bActive;
+
+
+
+function f = LLNoFloor(b,LLfun0,LLhat,AtFloor)
+% log-likelihood contributions without the floor of INPUT.RealMin = 1 (for the numerical derivatives); those at the
+% floor (or at the cap of a probability at 1) at the estimates keep the value they have there
+f = LLfun0(b);
+f(AtFloor) = LLhat(AtFloor);
 
 
 

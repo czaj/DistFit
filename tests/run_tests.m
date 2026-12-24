@@ -21,7 +21,7 @@ addpath(testsdir);
 warning('off', 'MATLAB:nearlySingularMatrix');
 
 T = tnew();
-groups = {'test_ll_by_hand', @test_ll_by_hand; 'test_audit_fixes', @test_audit_fixes; 'test_units', @test_units; ...
+groups = {'test_ll_by_hand', @test_ll_by_hand; 'test_audit_fixes', @test_audit_fixes; 'test_audit_fixes2', @test_audit_fixes2; 'test_units', @test_units; ...
     'test_recovery', @test_recovery; 'test_regression', @() test_regression(masterdir)};
 for g = 1:size(groups, 1)
     t0 = tic;
