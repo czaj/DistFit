@@ -34,6 +34,42 @@ T = tcheck(T, '(b) Poisson, a count and a class far in the upper tail: pmf and u
 v = LL([30 31; 50 60], 23, [1 2]);
 a = -1/2; p = [S((30-1)/2) - S((31-1)/2); S((50-1)/2) - S((60-1)/2)] / S(a);
 T = tcheck(T, '(b) truncated normal, intervals far in the upper tail', max(abs(v - log(p))) < 1e-9, sprintf('%s vs %s', mat2str(v', 8), mat2str(log(p)', 8)));
+
+% (c) optimizer: each constraint once - distributions with a flat direction stay at the maximum
+rng(502, 'twister');
+n = 2000;
+y = 20 + 8*trnd(5, n, 1);
+R = dfit(struct('bounds', [y y]), 4);
+ll = @(b) sum(LL_DistFit([y y], zeros(n,0), ones(n,1), 4, false, 1, false(3,1), b, false));
+pd = fitdist(y, 'tLocationScale');
+rel = max(abs(R.beta' - pd.ParameterValues) ./ abs(pd.ParameterValues));
+T = tcheck(T, '(c) t location-scale, exact data: LL not below the starting values, same estimates as fitdist', ...
+    R.flag > 0 && R.fval >= ll(R.b0) - 1e-6 && rel < 1e-3, sprintf('nu = %.4g, LL %.4f (start %.4f), max rel. diff. to fitdist %.2g', R.beta(3), R.fval, ll(R.b0), rel));
+x = 2*rand(n,1) - 1;
+R = dfit(struct('bounds', [y y], 'X', x), 4);
+llx = @(b) sum(LL_DistFit([y y], x, ones(n,1), 4, false, 1, false(6,1), b, false));
+T = tcheck(T, '(c) t location-scale with a covariate (constraints differ between observations): LL not below the starting values', ...
+    R.flag > 0 && R.fval >= llx(R.b0) - 1e-6 && R.beta(3) < 100, sprintf('nu = %.4g, LL %.4f (start %.4f)', R.beta(3), R.fval, llx(R.b0)));
+rng(503, 'twister');
+w = JohnsonRND('SU', -0.8, 1.5, 10, 12, [n 1]);
+B = [floor(w), floor(w) + 1];
+R = dfit(struct('bounds', B), 6);
+llt = sum(LL_DistFit(B, zeros(n,0), ones(n,1), 6, false, 1, false(4,1), [-0.8 1.5 10 12], false));
+z = (R.beta' - [-0.8 1.5 10 12]) ./ R.std';
+T = tcheck(T, '(c) Johnson SU, interval data: LL not below the LL at the true parameters, estimates within 4 s.e.', ...
+    R.flag > 0 && R.fval >= llt - 1e-6 && all(abs(z) < 4), sprintf('beta %s, LL %.4f (true parameters %.4f)', mat2str(R.beta', 4), R.fval, llt));
+rng(504, 'twister');
+w = 15 + 20*trandn(-15/20*ones(n,1), Inf(n,1));
+R = dfit(struct('bounds', payment_card(w, cuts)), 23);
+z = (R.beta' - [15 20]) ./ R.std';
+T = tcheck(T, '(c) truncated normal, payment card: parameters recovered', R.flag > 0 && all(abs(z) < 4) && R.HessEstFix == 3, sprintf('beta %s, z %s', mat2str(R.beta', 4), mat2str(z, 3)));
+% a thin-tailed distribution fitted to heavy-tailed data (needs (b) too): the same maximum with two algorithms
+rng(401, 'twister');
+w = lognrnd(3, 0.9, 1500, 1);
+Ri = dfit(struct('bounds', payment_card(w, cuts)), 0);
+Rs = dfit(struct('bounds', payment_card(w, cuts), 'Algorithm', 'sqp'), 0);
+T = tcheck(T, '(c) normal fitted to lognormal payment-card data: interior-point and sqp reach the same LL, observed Hessian used', ...
+    abs(Ri.fval - Rs.fval) < 1e-4 && Ri.HessEstFix == 3 && Rs.HessEstFix == 3, sprintf('LL %.6f and %.6f, HessEstFix %d and %d', Ri.fval, Rs.fval, Ri.HessEstFix, Rs.HessEstFix));
 end
 
 

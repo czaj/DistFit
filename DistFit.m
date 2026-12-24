@@ -389,6 +389,7 @@ if isequal(INPUT.Algorithm,'search') % fminsearch options (also when INPUT.Optim
     end
 end
 
+OptimOptDefault = ~isfield(INPUT,'OptimOpt') || isempty(INPUT.OptimOpt); % options set here (not given by the user)
 if ~isfield(INPUT,'OptimOpt') || isempty(INPUT.OptimOpt)
     INPUT.OptimOpt = optimoptions('fmincon');
     if ~isequal(INPUT.Algorithm,'search')
@@ -577,6 +578,25 @@ end
 Keep_tmp = C < Inf;
 A = A(Keep_tmp,:);
 C = C(Keep_tmp);
+
+% Each constraint is needed only once. The rows above are written for every observation: without covariates they are
+% n copies of the same row. fmincon's interior-point algorithm adds a barrier term for every row, so n copies of
+% sigma > 0 pushed sigma (nu, delta, lambda, P ...) away from its bound n times as hard, and where the likelihood is
+% nearly flat in that direction (t location-scale for large nu, Johnson SU and the truncated normal towards their
+% limits, negative binomial towards the Poisson) the optimizer did not come back: it stopped far from the maximum,
+% below the log-likelihood of its starting values, with a positive exit flag. Of the rows with the same coefficients
+% only the one with the smallest right-hand side binds, so the others are removed. With covariates the rows differ
+% between observations and stay; the initial barrier parameter of fmincon (0.1) is then divided by the number of rows
+% of each constraint, which gives the same barrier as without covariates.
+nRow_tmp = size(A,1);
+if nRow_tmp > 0
+    [A,~,Row_tmp] = unique(A,'rows','stable');
+    C = accumarray(Row_tmp,C,[],@min);
+    RowsPerConstr_tmp = size(A,1)/(nRow_tmp/size(INPUT.bounds,1)); % 1 without covariates
+    if OptimOptDefault && RowsPerConstr_tmp > 1
+        INPUT.OptimOpt.InitBarrierParam = 0.1/RowsPerConstr_tmp;
+    end
+end
 
 % INPUT.ExpB: a parameter with ExpB = 1 enters the model as exp(b), so a constraint involving it is nonlinear in b:
 % A*b_e <= C, where b_e is b with exp() applied to these parameters; such rows are passed to fmincon as nonlinear constraints
