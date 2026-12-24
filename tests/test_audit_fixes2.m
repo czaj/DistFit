@@ -122,6 +122,15 @@ catch err
     ok = false; msg = err.message;
 end
 T = tcheck(T, '(f) bounds of class int32 (counts): same result as double', ok, msg);
+
+% (g) warning about observations not consistent with the distribution type
+k = 'not consistent with the distribution type';
+t1 = evalc('DistFit(struct(''bounds'', [-3 -1; -1 2; 2 4; 4 8; 1 5; 0 3], ''MaxIter'', 3), 21)');  % Johnson SB: support can be negative
+t2 = evalc('DistFit(struct(''bounds'', [0 0; 1 1; 2 2; 0 0; 3 3; 1 4], ''MaxIter'', 3), 31)');        % Poisson: zero counts are valid
+t3 = evalc('DistFit(struct(''bounds'', [-5 -1; 1 2; 2 4; 4 8; 1 5; 0.5 3], ''MaxIter'', 3), 11)');    % lognormal: [-5 -1) is impossible
+t4 = evalc('DistFit(struct(''bounds'', [-3 -1; 1 1; 2 2; 0 0; 3 3; 1 4], ''MaxIter'', 3), 31)');      % Poisson: [-3 -1) is impossible
+T = tcheck(T, '(g) no warning for Johnson SB with negative bounds or Poisson with zero counts; warning for impossible observations', ...
+    ~contains(t1, k) && ~contains(t2, k) && contains(t3, k) && contains(t4, k));
 end
 
 

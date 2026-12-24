@@ -120,7 +120,11 @@ if (INPUT.Spike || INPUT.Censor0) && ~any((Exact_tmp & INPUT.bounds(:,2) == 0) |
     cprintf(rgb('DarkOrange'), 'WARNING: The model has a mass at 0 (Spike or Censor0), but no observation includes WTP = 0 - code zeros as [0 0], or as intervals [l, u) with l <= 0 < u \n')
 end
 
-if any(dist == [10:21,23,31:32]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0) || (INPUT.Spike && any(INPUT.bounds(:,2) < 0)))
+% distributions on positive values only (the generalized Pareto and Johnson SB / SL have a location parameter, so their
+% support can include negative values); for the discrete ones an exact zero [0 0] is a valid count
+if any(dist == [10:16,18:20,23]) && (~INPUT.Spike && any(INPUT.bounds(:,2) <= 0) || (INPUT.Spike && any(INPUT.bounds(:,2) < 0)))
+    cprintf(rgb('DarkOrange'), 'WARNING: Data contains observations not consistent with the distribution type (upper bound = zero or negative) \n')
+elseif any(dist == [31,32]) && any(INPUT.bounds(:,2) < 0 | (~Exact_tmp & INPUT.bounds(:,2) <= 0))
     cprintf(rgb('DarkOrange'), 'WARNING: Data contains observations not consistent with the distribution type (upper bound = zero or negative) \n')
 end
 
