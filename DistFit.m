@@ -237,6 +237,7 @@ midpoint = mean(bounds_tmp,2);
 midpoint(~isfinite(midpoint)) = bounds_tmp(~isfinite(midpoint),2);
 midpoint(~isfinite(midpoint)) = bounds_tmp(~isfinite(midpoint),1);
 
+b0Auto = ~exist('b0','var') || isempty(b0); % starting values computed below (not given by the user)
 if ~exist('b0','var') || isempty(b0)
     OptimOptFit = statset('gevfit');
     OptimOptFit.MaxFunEvals = 1e6;
@@ -346,7 +347,7 @@ if ~exist('b0','var') || isempty(b0)
 end
 
 if isfield(INPUT,'ExpB') && ~isempty(INPUT.ExpB)
-    if ~all(size(INPUT.ExpB) == size(b0))
+    if numel(INPUT.ExpB) ~= numel(b0) % a row or a column, whatever the orientation of b0
         cprintf(rgb('DarkOrange'), 'WARNING: Size of ExpB not consistent with the number of model parameters\n')
         INPUT.ExpB = false(size(b0));
     else
@@ -354,6 +355,12 @@ if isfield(INPUT,'ExpB') && ~isempty(INPUT.ExpB)
     end
 else
     INPUT.ExpB = false(size(b0));
+end
+if b0Auto && any(INPUT.ExpB(:))
+    % the starting values computed above are those of the distribution parameters; a parameter with ExpB = 1 enters
+    % the model as exp(b), so it starts at the logarithm of that value
+    Log_tmp = INPUT.ExpB(:)' & b0(:)' > 0;
+    b0(Log_tmp) = log(b0(Log_tmp));
 end
 
 

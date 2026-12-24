@@ -80,6 +80,18 @@ R2 = dfit(struct('bounds', B/100), 12);
 T = tcheck(T, '(d) log-logistic, WTP / 100: mu - log(100), sigma and LL unchanged', ...
     abs(R2.beta(1) - (R1.beta(1) - log(100))) < 1e-4 && abs(R2.beta(2) - R1.beta(2)) < 1e-4 && abs(R2.fval - R1.fval) < 1e-6*abs(R1.fval), ...
     sprintf('mu %.4f and %.4f, LL %.4f and %.4f', R1.beta(1), R2.beta(1), R1.fval, R2.fval));
+
+% (e) ExpB: a row or a column, with or without b0; automatic starting values on the log scale
+rng(506, 'twister');
+w = normrnd(40, 30, 600, 1);
+B = payment_card(max(w, 0), cuts); B(w <= 0, :) = repmat([-Inf 0], sum(w <= 0), 1);
+R0 = dfit(struct('bounds', B), 0);
+Ra = dfit(struct('bounds', B, 'ExpB', [0 1]), 0);
+Rb = dfit(struct('bounds', B, 'ExpB', [0; 1]), 0);
+Rc = dfit(struct('bounds', B, 'ExpB', [0 1]), 0, [40; log(30)]);
+ok = all(abs([Ra.fval Rb.fval Rc.fval] - R0.fval) < 1e-6*abs(R0.fval)) && all(abs(exp([Ra.beta(2) Rb.beta(2) Rc.beta(2)]) - R0.beta(2)) < 1e-3*R0.beta(2));
+T = tcheck(T, '(e) ExpB on sigma (about 30) as a row, as a column, and as a row with b0 as a column: the fit without ExpB', ok, ...
+    sprintf('LL %.4f | %.4f %.4f %.4f; sigma %.4f | %.4f %.4f %.4f', R0.fval, Ra.fval, Rb.fval, Rc.fval, R0.beta(2), exp(Ra.beta(2)), exp(Rb.beta(2)), exp(Rc.beta(2))));
 end
 
 
