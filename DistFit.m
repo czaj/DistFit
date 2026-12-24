@@ -1237,6 +1237,8 @@ if INPUT.SimStats
         % statistics of the simulated (observed) WTP for each parameter draw (rows of Bmtx); reported: median over the
         % parameter draws (value), their standard deviation (s.e.) and 2.5% and 97.5% quantiles (95% c.i.)
         StatsDraws = [nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)];
+        NoWTP_tmp = all(isnan(Bmtx),2); % parameter draws outside the parameter space give no WTP: left out of the probabilities too (NaN <= 0 is false, so they counted as draws without any WTP <= 0)
+        StatsDraws(NoWTP_tmp,end) = NaN;
         stats_out(1,2:7+6) = {'mean','s.d.','median','q0.025','q0.1','q0.25','q0.33','q0.66','q0.75','q0.9','q0.975','p(W <= 0)'};
         stats = [nanmedian(StatsDraws,1); nanstd(StatsDraws,[],1); quantile(StatsDraws,0.025,1); quantile(StatsDraws,0.975,1)];
         if INPUT.Spike % probability of the spike (structural zero), column 13 as before
@@ -1245,6 +1247,7 @@ if INPUT.SimStats
         end
         if INPUT.Spike || INPUT.Censor0 % model with a mass at 0: probability of WTP = 0 (last column)
             P0Draws = nanmean(Bmtx==0,2);
+            P0Draws(NoWTP_tmp) = NaN;
             stats = [stats, [nanmedian(P0Draws); nanstd(P0Draws); quantile(P0Draws,0.025); quantile(P0Draws,0.975)]]; %#ok<AGROW>
             stats_out(1,end+1) = {'p(W = 0)'};
         end

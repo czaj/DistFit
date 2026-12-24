@@ -154,6 +154,14 @@ cd(old);
 try rmdir(d, 's'); catch, end %#ok<CTCH>
 T = tcheck(T, '(h) xlsResults without Excel: full path returned and printed as "Results saved to:", table in place', ok1 && ok2, strrep(strtrim(txt), newline, ' | '));
 T = tcheck(T, '(h) xlsResults: an existing file is cleared and rewritten; a folder that does not exist gives a warning and ''''', ok3 && ok4);
+
+% (i) SimStats: parameter draws outside the parameter space (no WTP) are left out of P(W <= 0) and P(W = 0)
+rng(601, 'twister');
+w = raylrnd(20, 600, 1); w(rand(600,1) < 0.3) = 0;
+rng(99, 'twister');
+R = dfit(struct('bounds', [w w], 'Spike', 1, 'SimStats', 1), 20); % Rician fitted to Rayleigh data: s is near its bound 0 with a huge s.e., so about half of its draws are negative
+T = tcheck(T, '(i) SimStats: P(W = 0) agrees with the spike probability when half of the parameter draws give no WTP (Rician, s not identified)', ...
+    abs(R.stats(1,end) - R.stats(1,13)) < 0.02 && R.stats(2,end) < 0.05, sprintf('P(W = 0) %.4f (s.e. %.4f), p.spike %.4f (s.e. %.4f)', R.stats(1,end), R.stats(2,end), R.stats(1,13), R.stats(2,13)));
 end
 
 
