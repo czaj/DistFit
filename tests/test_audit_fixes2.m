@@ -131,6 +131,29 @@ t3 = evalc('DistFit(struct(''bounds'', [-5 -1; 1 2; 2 4; 4 8; 1 5; 0.5 3], ''Max
 t4 = evalc('DistFit(struct(''bounds'', [-3 -1; 1 1; 2 2; 0 0; 3 3; 1 4], ''MaxIter'', 3), 31)');      % Poisson: [-3 -1) is impossible
 T = tcheck(T, '(g) no warning for Johnson SB with negative bounds or Poisson with zero counts; warning for impossible observations', ...
     ~contains(t1, k) && ~contains(t2, k) && contains(t3, k) && contains(t4, k));
+
+% (h) xlsResults: written without Excel, full path returned and printed, an existing file is cleared
+d = tempname; mkdir(d); old = cd(d);
+try
+    C = R0.R_out;
+    [txt, p] = evalc('xlsResults(''DistFitNormal.xls'', C, 0)');
+    lines = strsplit(strtrim(txt), newline);
+    Rr = readcell(p);
+    ok1 = strcmp(p, fullfile(pwd, 'DistFitNormal.xls')) && exist(p, 'file') == 2 && strcmp(strtrim(lines{end}), ['Results saved to: ' p]);
+    ok2 = isequal(size(Rr), size(C)) && strcmp(Rr{2,2}, 'mu') && isequal(Rr{4,2}, C{4,2}) && isequal(Rr{end,2}, C{end,2});
+    [~, p2] = evalc('xlsResults(''DistFitNormal.xls'', C(1:4,1:5), 0)');
+    ok3 = isequal(size(readcell(p2)), [4 5]);
+    lastwarn('');
+    [~, p3] = evalc('xlsResults(fullfile(''no_such_folder'', ''x.xls''), C, 0)');
+    [~, wid] = lastwarn;
+    ok4 = isempty(p3) && strcmp(wid, 'DistFit:xlsResults:WriteFailed');
+catch err
+    ok1 = false; ok2 = false; ok3 = false; ok4 = false; txt = err.message;
+end
+cd(old);
+try rmdir(d, 's'); catch, end %#ok<CTCH>
+T = tcheck(T, '(h) xlsResults without Excel: full path returned and printed as "Results saved to:", table in place', ok1 && ok2, strrep(strtrim(txt), newline, ' | '));
+T = tcheck(T, '(h) xlsResults: an existing file is cleared and rewritten; a folder that does not exist gives a warning and ''''', ok3 && ok4);
 end
 
 

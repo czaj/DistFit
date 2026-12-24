@@ -70,7 +70,9 @@ end
 
 for i = 1:size(Distributions,1);
     
-    xlsResults(['DistFit',Distributions{i,2},'.xls'], Results.(Distributions{i,2}).R_out)
+    % the results table of each distribution is saved in the current folder (no Excel needed); the full path of the
+    % file is printed ("Results saved to: ...") and kept in Results.<distribution>.OutputFile
+    Results.(Distributions{i,2}).OutputFile = xlsResults(['DistFit',Distributions{i,2},'.xls'], Results.(Distributions{i,2}).R_out);
     
 % % If the Excel file with the same name exists, its first worksheet will
 % % be cleared.
