@@ -70,6 +70,16 @@ Ri = dfit(struct('bounds', payment_card(w, cuts)), 0);
 Rs = dfit(struct('bounds', payment_card(w, cuts), 'Algorithm', 'sqp'), 0);
 T = tcheck(T, '(c) normal fitted to lognormal payment-card data: interior-point and sqp reach the same LL, observed Hessian used', ...
     abs(Ri.fval - Rs.fval) < 1e-4 && Ri.HessEstFix == 3 && Rs.HessEstFix == 3, sprintf('LL %.6f and %.6f, HessEstFix %d and %d', Ri.fval, Rs.fval, Ri.HessEstFix, Rs.HessEstFix));
+
+% (d) log-logistic: mu is the mean of log(WTP) and is negative when the median is below 1 (units of WTP)
+rng(505, 'twister');
+w = exp(random('Logistic', 3, 0.5, 1500, 1));
+B = payment_card(w, cuts);
+R1 = dfit(struct('bounds', B), 12);
+R2 = dfit(struct('bounds', B/100), 12);
+T = tcheck(T, '(d) log-logistic, WTP / 100: mu - log(100), sigma and LL unchanged', ...
+    abs(R2.beta(1) - (R1.beta(1) - log(100))) < 1e-4 && abs(R2.beta(2) - R1.beta(2)) < 1e-4 && abs(R2.fval - R1.fval) < 1e-6*abs(R1.fval), ...
+    sprintf('mu %.4f and %.4f, LL %.4f and %.4f', R1.beta(1), R2.beta(1), R1.fval, R2.fval));
 end
 
 
