@@ -92,6 +92,36 @@ Rc = dfit(struct('bounds', B, 'ExpB', [0 1]), 0, [40; log(30)]);
 ok = all(abs([Ra.fval Rb.fval Rc.fval] - R0.fval) < 1e-6*abs(R0.fval)) && all(abs(exp([Ra.beta(2) Rb.beta(2) Rc.beta(2)]) - R0.beta(2)) < 1e-3*R0.beta(2));
 T = tcheck(T, '(e) ExpB on sigma (about 30) as a row, as a column, and as a row with b0 as a column: the fit without ExpB', ok, ...
     sprintf('LL %.4f | %.4f %.4f %.4f; sigma %.4f | %.4f %.4f %.4f', R0.fval, Ra.fval, Rb.fval, Rc.fval, R0.beta(2), exp(Ra.beta(2)), exp(Rb.beta(2)), exp(Rc.beta(2))));
+
+% (f) input handling: names as a string array, empty MaxIter, bounds of an integer class
+x = randn(600, 1);
+ok = true; msg = '';
+try
+    R = dfit(struct('bounds', B, 'X', [x x.^2], 'NamesX', ["age", "age2"]), 0);
+    ok = strcmp(R.R_out{5,1}, 'age') && strcmp(R.R_out{6,1}, 'age2');
+catch err
+    ok = false; msg = err.message;
+end
+T = tcheck(T, '(f) INPUT.NamesX as a string array', ok, msg);
+ok = true; msg = '';
+try
+    R = dfit(struct('bounds', B, 'MaxIter', []), 0);
+    ok = abs(R.fval - R0.fval) < 1e-6*abs(R0.fval);
+catch err
+    ok = false; msg = err.message;
+end
+T = tcheck(T, '(f) INPUT.MaxIter = [] means the default', ok, msg);
+rng(507, 'twister');
+y = poissrnd(3, 400, 1);
+ok = true; msg = '';
+try
+    Rint = dfit(struct('bounds', int32([y y])), 31);
+    Rdbl = dfit(struct('bounds', [y y]), 31);
+    ok = isequal(Rint.beta, Rdbl.beta);
+catch err
+    ok = false; msg = err.message;
+end
+T = tcheck(T, '(f) bounds of class int32 (counts): same result as double', ok, msg);
 end
 
 

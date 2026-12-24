@@ -84,6 +84,13 @@ end
 
 %% check INPUT
 
+% data of an integer class, single or logical (counts read as int32, dummy variables) are used as double
+for Field_tmp = {'bounds','X','WT'}
+    if isfield(INPUT,Field_tmp{1}) && (isnumeric(INPUT.(Field_tmp{1})) || islogical(INPUT.(Field_tmp{1}))) && ~isa(INPUT.(Field_tmp{1}),'double')
+        INPUT.(Field_tmp{1}) = double(INPUT.(Field_tmp{1}));
+    end
+end
+
 if size(INPUT.bounds,2) < 2
     error('Providing lower and upper bounds for Results required')
 elseif any(isnan(INPUT.bounds(:)))
@@ -174,6 +181,9 @@ else
         INPUT.bounds = INPUT.bounds(~NaN_index,:);
         INPUT.X = INPUT.X(~NaN_index,:);
         INPUT.WT = INPUT.WT(~NaN_index,:);
+    end
+    if isfield(INPUT,'NamesX') && (ischar(INPUT.NamesX) || isstring(INPUT.NamesX))
+        INPUT.NamesX = cellstr(INPUT.NamesX); % a name or a string array: the results table needs a cell array of character vectors
     end
     if isfield(INPUT,'NamesX') == 0 || isempty(INPUT.NamesX) || length(INPUT.NamesX) ~= size(INPUT.X,2)
         INPUT.NamesX = (1:size(INPUT.X,2))';
@@ -391,7 +401,7 @@ end
 
 if isequal(INPUT.Algorithm,'search') % fminsearch options (also when INPUT.OptimOpt is given)
     options_tmp = optimset('MaxFunEvals',1e5,'MaxIter',1e4,'TolFun',1e-12,'TolX',1e-12,'OutputFcn',@outputf);
-    if isfield(INPUT,'MaxIter')
+    if isfield(INPUT,'MaxIter') && ~isempty(INPUT.MaxIter)
         options_tmp.MaxIter = INPUT.MaxIter;
     end
 end
@@ -406,7 +416,7 @@ if ~isfield(INPUT,'OptimOpt') || isempty(INPUT.OptimOpt)
     else
         INPUT.OptimOpt.Algorithm = 'interior-point';
     end
-    if isfield(INPUT,'MaxIter')
+    if isfield(INPUT,'MaxIter') && ~isempty(INPUT.MaxIter)
         INPUT.OptimOpt.MaxIter = INPUT.MaxIter;
     else
         INPUT.OptimOpt.MaxIter = 1e3; % Maximum number of iterations allowed (500)
