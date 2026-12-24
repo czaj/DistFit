@@ -7,7 +7,7 @@ DATA.WTPfpU(DATA.WTPfpU == 401) = Inf;
 DATA.WTPhpU(DATA.WTPhpU == 401) = Inf;
 
 INPUT.bounds = [DATA.WTPfpL DATA.WTPfpU];
-% 1-400 €  month or less, 2-600 - 800 €  month, 3-800 - 1000 €  month, 4-1000 - 1600 € month, 5-1600  € month or more
+% 1-400 â‚¬  month or less, 2-600 - 800 â‚¬  month, 3-800 - 1000 â‚¬  month, 4-1000 - 1600 â‚¬ month, 5-1600  â‚¬ month or more
 
 DATA.inc_norm = DATA.INCOME;
 DATA.inc_norm(~isnan(DATA.INCOME)) = (DATA.INCOME(~isnan(DATA.INCOME)) - mean(DATA.INCOME(~isnan(DATA.INCOME)))) ./ std(DATA.INCOME(~isnan(DATA.INCOME)));
