@@ -675,6 +675,42 @@ else
     Optimizer = @(bStart) fmincon(@(b) -sum(LLfun(b))/ObjScale,bStart,A,C,[],[],[],[],nonlcon,INPUT.OptimOpt);
     [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = Optimizer(b0(INPUT.BActive));
 
+    % Zeros coded in an interval [l, u) can come from the spike or from the distribution, so the model can have two maxima.
+    % If the spike vanished (p below 1e-4 for every observation, where the likelihood is flat in the spike index), a second
+    % run starts from the estimates of the distribution with the spike at the share of the observations that include 0; the
+    % better of the two solutions is kept.
+    if INPUT.Spike && b0Auto && INPUT.BActive(numDistParam+1)
+        b1 = reshape(BActiveFill(Results.beta,b0,INPUT.BActive),[],1);
+        IdxSpikeX = numDistParam*(1+numX)+2:(numDistParam+1)*(1+numX);
+        if all(normcdf(b1(numDistParam+1) + INPUT.X*b1(IdxSpikeX)) < 1e-4)
+            Hit0_tmp = INPUT.bounds(:,1) <= 0 & (INPUT.bounds(:,2) > 0 | (INPUT.bounds(:,1) == 0 & INPUT.bounds(:,2) == 0));
+            b1(numDistParam+1) = min(norminv(max(mean(Hit0_tmp),0.1),0,1),7);
+            b1(IdxSpikeX(INPUT.BActive(IdxSpikeX))) = 0;
+            cprintf('\nThe spike vanished - second run with another starting value of the spike:\n')
+            Results = KeepBetter(Results,Optimizer,b1(INPUT.BActive),b0,INPUT.BActive);
+        end
+    end
+
+    % With RealMin = 1 an observation with a probability below eps contributes log(eps) and has no influence. A distribution that
+    % fits some observations badly (thin tails, skewed data) can accommodate them or give them up, so the likelihood can have
+    % several local maxima, and which one is reached depends on the path. If some observations are very unlikely at the
+    % solution (below eps, or less than 1e-8 of the median probability or density), three more runs start from the maximum of
+    % the likelihood with other limits: 5% of the median, where all of these observations are given up, 1e-7 of the median, and
+    % realmin, where none is. The best solution is kept.
+    Contr_tmp = LLfun(Results.beta)./INPUT.WT; % NaN for observations with weight 0
+    if INPUT.RealMin == 1 && b0Auto && any(Contr_tmp < median(Contr_tmp,'omitnan') + log(1e-8) | Contr_tmp <= log(eps))
+        cprintf('\nSome observations are very unlikely under the fitted distribution - three more runs from other starting values:\n')
+        LLfunP = @(b) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,0,INPUT.ExpB,BActiveFill(b,b0,INPUT.BActive),INPUT.Censor0);
+        options_tmp = INPUT.OptimOpt;
+        options_tmp.OutputFcn = [];
+        options_tmp.Display = 'off';
+        b1 = Results.beta;
+        for Limit_tmp = [[0.05, 1e-7]*exp(median(Contr_tmp,'omitnan')), realmin]
+            b2 = fmincon(@(b) -sum(max(LLfunP(b),log(Limit_tmp)*INPUT.WT))/ObjScale,b1,A,C,[],[],[],[],nonlcon,options_tmp);
+            Results = KeepBetter(Results,Optimizer,b2,b0,INPUT.BActive);
+        end
+    end
+
     Results.fval = Results.fval*ObjScale;
     Results.grad = Results.grad*ObjScale;
     Results.hess = Results.hess*ObjScale;
@@ -1323,6 +1359,17 @@ function b = BActiveFill(bActive,b0,BActive)
 % full parameter vector: active parameters (BActive = 1) from bActive, fixed ones (BActive = 0) from b0
 b = b0;
 b(BActive) = bActive;
+
+
+
+function Results = KeepBetter(Results,Optimizer,bStart,b0,BActive)
+% another run of the optimizer from bStart (active parameters); its solution replaces the one in Results if it is better
+[beta, fval, flag, out, lambda, grad, hess] = Optimizer(bStart);
+if fval < Results.fval - 1e-9*abs(Results.fval)
+    Results.beta = beta; Results.fval = fval; Results.flag = flag; Results.out = out;
+    Results.lambda = lambda; Results.grad = grad; Results.hess = hess;
+    Results.b0 = reshape(BActiveFill(bStart,b0,BActive),[],1);
+end
 
 
 

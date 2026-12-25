@@ -1,6 +1,6 @@
 function T = test_audit_fixes2()
 % One check (or a few) for each correction of the audit of December 2026 (see README, "Changes of December 2026").
-% Simulated data only; the letters refer to the sections below.
+% Simulated data (one check uses the data of demo.m); the letters refer to the sections below.
 
 T = tnew();
 cuts = [0 2 5 10 20 35 50 75 100 150 250 500];
@@ -109,6 +109,7 @@ cases = { ... % seed, name, distribution, name for random(), true parameters, ki
     521, 'lognormal, single-bounded dichotomous choice',                  11, 'Lognormal',               [3.3 0.4],  'bid'; ...
     522, 'Birnbaum-Saunders, single-bounded dichotomous choice',          16, 'BirnbaumSaunders',        [30 0.2],   'bid'; ...
     523, 'generalized extreme value, single-bounded dichotomous choice',   3, 'GeneralizedExtremeValue', [0.1 8 25], 'bid'; ...
+    527, 'normal + spike, zeros in the lowest class [0 u)',                0, 'Normal',                  [30 5],     'zeros'; ...
     };
 for i = 1:size(cases, 1)
     [seed, label, dist, name, btrue, kind] = cases{i,:};
@@ -141,6 +142,21 @@ for i = 1:size(cases, 1)
     end
     T = tcheck(T, ['(c) ' label ': LL not below the LL at the true parameters'], ok, msg);
 end
+
+% distributions with thin tails fitted to skewed data: observations at the limit of RealMin = 1 (eps) have no gradient, and the
+% likelihood has several local maxima; compared with the maximum on a grid
+L = load(fullfile(fileparts(which('DistFit')), 'data.mat'));
+B = [L.WTPfpL L.WTPfpU]; B(B(:,2) == 401, 2) = Inf; % the data of demo.m
+R = dfit(struct('bounds', B, 'Spike', 1), 14);
+[best, at] = gridmax(B, 14, true, 35:0.5:65, -0.42:0.01:-0.36);
+T = tcheck(T, '(c) Rayleigh + spike, data of demo.m: LL not below the maximum on a grid', R.fval >= best, ...
+    sprintf('LL %.4f, grid %.4f; beta %s, grid %s', R.fval, best, mat2str(R.beta', 4), mat2str(at, 4)));
+rng(7001, 'twister');
+B = payment_card(lognrnd(3, 1, 500, 1), [0 1 5 10 20 30 50 75 100 150 200 300 400]);
+R = dfit(struct('bounds', B), 2);
+[best, at] = gridmax(B, 2, false, 50:0.5:70, 50:0.5:80);
+T = tcheck(T, '(c) extreme value fitted to lognormal payment-card data: LL not below the maximum on a grid', R.fval >= best, ...
+    sprintf('LL %.4f, grid %.4f; beta %s, grid %s', R.fval, best, mat2str(R.beta', 4), mat2str(at, 4)));
 
 % (d) log-logistic: mu is the mean of log(WTP) and is negative when the median is below 1 (units of WTP)
 rng(505, 'twister');
@@ -249,6 +265,17 @@ for i = 1:k
         ej = zeros(k,1); ej(j) = h(j);
         H(i,j) = (fun(x+ei+ej) - fun(x+ei-ej) - fun(x-ei+ej) + fun(x-ei-ej))/(4*h(i)*h(j));
         H(j,i) = H(i,j);
+    end
+end
+end
+
+function [best, at] = gridmax(B, dist, spike, b1, b2)
+% largest log-likelihood on the grid b1 x b2 of the two parameters
+n = size(B, 1); best = -Inf; at = [NaN NaN];
+for x = b1
+    for y = b2
+        v = sum(LL_DistFit(B, zeros(n,0), ones(n,1), dist, spike, 1, false(2,1), [x y], false));
+        if v > best, best = v; at = [x y]; end
     end
 end
 end
