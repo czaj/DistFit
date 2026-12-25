@@ -622,8 +622,8 @@ if nRow_tmp > 0
     [A,~,Row_tmp] = unique(A,'rows','stable');
     C = accumarray(Row_tmp,C,[],@min);
     RowsPerConstr_tmp = size(A,1)/(nRow_tmp/size(INPUT.bounds,1)); % 1 without covariates
-    if OptimOptDefault && RowsPerConstr_tmp > 1
-        INPUT.OptimOpt.InitBarrierParam = 0.1/RowsPerConstr_tmp;
+    if OptimOptDefault
+        INPUT.OptimOpt.InitBarrierParam = 0.1/RowsPerConstr_tmp/size(INPUT.bounds,1); % the objective is divided by the number of observations as well, see below
     end
 end
 
@@ -662,7 +662,24 @@ if  isfield(INPUT,'Algorithm') && ~isempty(INPUT.Algorithm) && isequal(INPUT.Alg
 
 else
     
-    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = fmincon(@(b) -sum(LLfun(b)), b0(INPUT.BActive),A,C,[],[],[],[],nonlcon,INPUT.OptimOpt);
+    % With the default options fmincon works with -LL divided by the number of observations (and the barrier parameter divided
+    % likewise, so that the problem is the same). It starts from a unit Hessian: with the sum over all observations its first
+    % steps are as long as the trust region allows, whatever the scale of the parameters, and can end where the likelihood
+    % is flat (a shape parameter of 900), from where the optimizer does not return. The iterations and the results are
+    % reported for -LL.
+    ObjScale = 1;
+    if OptimOptDefault
+        ObjScale = size(INPUT.bounds,1);
+        INPUT.OptimOpt.OutputFcn = @(x,optimvalues,state) OutputScaled(x,optimvalues,state,ObjScale);
+    end
+    Optimizer = @(bStart) fmincon(@(b) -sum(LLfun(b))/ObjScale,bStart,A,C,[],[],[],[],nonlcon,INPUT.OptimOpt);
+    [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = Optimizer(b0(INPUT.BActive));
+
+    Results.fval = Results.fval*ObjScale;
+    Results.grad = Results.grad*ObjScale;
+    Results.hess = Results.hess*ObjScale;
+    Results.lambda = structfun(@(v) v*ObjScale,Results.lambda,'UniformOutput',false);
+    Results.out.firstorderopt = Results.out.firstorderopt*ObjScale;
 
 end
 
@@ -1306,6 +1323,16 @@ function b = BActiveFill(bActive,b0,BActive)
 % full parameter vector: active parameters (BActive = 1) from bActive, fixed ones (BActive = 0) from b0
 b = b0;
 b(BActive) = bActive;
+
+
+
+function stop = OutputScaled(x,optimvalues,state,ObjScale)
+% outputf of Tools with the values of -LL (the optimizer works with -LL/ObjScale)
+optimvalues.fval = optimvalues.fval*ObjScale;
+if isfield(optimvalues,'firstorderopt')
+    optimvalues.firstorderopt = optimvalues.firstorderopt*ObjScale;
+end
+stop = outputf(x,optimvalues,state);
 
 
 
