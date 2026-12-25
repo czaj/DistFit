@@ -336,6 +336,15 @@ catch err
     ok = false; msg = err.message;
 end
 T = tcheck(T, '(r) Johnson SL, lambda depends on a covariate: estimated', ok, msg);
+
+% (s) generalized Pareto, exact values: the threshold is estimated at the smallest value, where the optimizer could not move, although k
+%     and sigma were not at their maximum
+rng(517, 'twister');
+w = 1 + gprnd(0.2, 30, 0, 500, 1);
+R = dfit(struct('bounds', [w w]), 17);
+R0 = dfit(struct('bounds', [w w], 'BActive', [1 1 0]), 17, [0.1; 25; min(w)]);
+T = tcheck(T, '(s) generalized Pareto, exact values: LL not below the LL with the threshold fixed at the smallest value', R.fval >= R0.fval - 0.01, ...
+    sprintf('LL %.4f, threshold fixed %.4f; beta %s and %s', R.fval, R0.fval, mat2str(R.beta', 4), mat2str(R0.beta', 4)));
 end
 
 

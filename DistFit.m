@@ -795,6 +795,23 @@ else
         end
     end
 
+    % The likelihood of the generalized Pareto has a kink where the threshold reaches a class limit, and it ends at the smallest exact
+    % value. The threshold is often estimated there (it starts at 0), and at such a point the optimizer cannot move, although k and
+    % sigma are not at their maximum. They are therefore estimated for this threshold, and another run starts from there.
+    if dist == 17 && b0Auto && INPUT.BActive(3)
+        Theta_tmp = false(numB,1);
+        Theta_tmp([3, numDistParam+INPUT.Spike+2*numX+(1:numX)]) = true;
+        Theta_tmp = Theta_tmp(INPUT.BActive); % threshold and its covariates among the active parameters
+        b1 = Results.beta(:);
+        options_tmp = INPUT.OptimOpt;
+        options_tmp.OutputFcn = [];
+        options_tmp.Display = 'off';
+        b2 = RunOptimizer(@(b) -sum(LLfun(b.*~Theta_tmp + b1.*Theta_tmp))/ObjScale,b1,A,C,nonlcon,options_tmp,ParScale);
+        b2(Theta_tmp) = b1(Theta_tmp);
+        cprintf('\nGeneralized Pareto - second run from the estimates of k and sigma for this threshold:\n')
+        Results = KeepBetter(Results,Optimizer,b2,b0,INPUT.BActive);
+    end
+
     % With RealMin = 1 an observation with a probability below eps contributes log(eps) and has no influence. A distribution that
     % fits some observations badly (thin tails, skewed data) can accommodate them or give them up, so the likelihood can have
     % several local maxima, and which one is reached depends on the path. If some observations are very unlikely at the
