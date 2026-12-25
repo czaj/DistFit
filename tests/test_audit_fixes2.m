@@ -98,6 +98,47 @@ Rs = dfit(struct('bounds', payment_card(w, cuts), 'Algorithm', 'sqp'), 0);
 T = tcheck(T, '(c) normal fitted to lognormal payment-card data: interior-point and sqp reach the same LL, observed Hessian used', ...
     abs(Ri.fval - Rs.fval) < 1e-4 && Ri.HessEstFix == 3 && Rs.HessEstFix == 3, sprintf('LL %.6f and %.6f, HessEstFix %d and %d', Ri.fval, Rs.fval, Ri.HessEstFix, Rs.HessEstFix));
 
+% kinds of data for which the optimizer stopped below the LL at the true parameters, or did not start, with the automatic
+% starting values
+n = 600;
+bid = [15; 22; 28; 35; 45];
+cases = { ... % seed, name, distribution, name for random(), true parameters, kind of data
+    524, 't location-scale, payment card with an open top class',          4, 'tLocationScale',          [30 8 3],   'card'; ...
+    525, 'uniform, exact values above 0',                                  5, 'Uniform',                 [5 60],     'exact'; ...
+    526, 'negative binomial, classes with underdispersed midpoints',      32, 'NegativeBinomial',        [5 0.6],    'classes'; ...
+    };
+for i = 1:size(cases, 1)
+    [seed, label, dist, name, btrue, kind] = cases{i,:};
+    rng(seed, 'twister');
+    th = num2cell(btrue);
+    w = random(name, th{:}, n, 1);
+    spike = false;
+    switch kind
+        case 'bid'
+            b = bid(randi(5, n, 1)); B = [zeros(n,1), b];
+            B(w >= b, :) = [b(w >= b), Inf(sum(w >= b), 1)];
+        case 'card'
+            B = payment_card(max(w, 0), [0 10 18 24 28 32 36 42 50]);
+        case 'classes'
+            B = payment_card(w, [0 3 6]);
+        case 'exact'
+            B = [w w];
+        case 'zeros'
+            w(rand(n,1) < 0.25) = 0; B = payment_card(w, [0 24 27 30 33 36 40]);
+            btrue = [btrue norminv(0.25)]; spike = true; %#ok<AGROW>
+    end
+    if dist == 5, btrue = [min(w) max(w)]; end % the maximum likelihood estimates of the uniform
+    llt = sum(LL_DistFit(B, zeros(n,0), ones(n,1), dist, spike, 1, false(numel(btrue),1), btrue, false));
+    try
+        R = dfit(struct('bounds', B, 'Spike', spike), dist);
+        ok = R.flag > 0 && R.fval >= llt - 0.01;
+        msg = sprintf('LL %.4f, at the true parameters %.4f; beta %s, true %s', R.fval, llt, mat2str(R.beta', 4), mat2str(btrue, 4));
+    catch err
+        ok = false; msg = err.message;
+    end
+    T = tcheck(T, ['(c) ' label ': LL not below the LL at the true parameters'], ok, msg);
+end
+
 % (d) log-logistic: mu is the mean of log(WTP) and is negative when the median is below 1 (units of WTP)
 rng(505, 'twister');
 w = exp(random('Logistic', 3, 0.5, 1500, 1));

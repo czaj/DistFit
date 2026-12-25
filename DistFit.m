@@ -278,8 +278,12 @@ if ~exist('b0','var') || isempty(b0)
         case 4 % tLocationScale
             pd = fitdist(midpoint,'tLocationScale','Options',OptimOptFit);
             b0 = pd.ParameterValues; % mu, sigma, nu
+            b0(3) = min(b0(3),10); % the midpoints of intervals have no tails (nu of 1e6), and from there, where the likelihood is flat in nu, the optimizer does not return
         case 5 % uniform
-            b0 = [min([bounds_tmp(isfinite(bounds_tmp));0]) max(bounds_tmp(isfinite(bounds_tmp)))];
+            % support strictly containing all finite bounds: on its boundary the optimizer cannot move
+            Fin_tmp = INPUT.bounds(isfinite(INPUT.bounds));
+            Range_tmp = max(max(Fin_tmp) - min(Fin_tmp),1);
+            b0 = [min(Fin_tmp)-0.05*Range_tmp, max(Fin_tmp)+0.05*Range_tmp]; % min, max
         case 6 % Johnson SU
             % pd = f_johnson_fit(midpoint);
             % b0 = pd.coef;
@@ -353,8 +357,12 @@ if ~exist('b0','var') || isempty(b0)
             pd = fitdist(round(midpoint(midpoint>0)),'Poisson','Options',OptimOptFit);
             b0 = pd.ParameterValues; % lambda
         case 32 % negative binomial
-            pd = fitdist(round(midpoint(midpoint>0)),'NegativeBinomial','Options',OptimOptFit);
-            b0 = pd.ParameterValues; % R, P
+            try
+                pd = fitdist(round(midpoint(midpoint>0)),'NegativeBinomial','Options',OptimOptFit);
+                b0 = pd.ParameterValues; % R, P
+            catch % fitdist stops when the midpoints are not overdispersed (R = Inf); this says nothing about the data in the intervals
+                b0 = [10, 10/(10 + mean(round(midpoint(midpoint>0))))]; % the same mean, R = 10
+            end
     end
     
     b0 = [b0 pSpike zeros(1,numX*(numDistParam + INPUT.Spike))];    
