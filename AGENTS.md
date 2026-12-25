@@ -74,8 +74,9 @@ errors and significance stars (*** p<0.01, ** p<0.05, * p<0.10).
 - `INPUT.ExpB = 1` for a parameter means that the model uses `exp(b)`: `Results.beta` and its standard error
   are then on the log scale (`log(sigma)` in the results table), and starting values in `b0` must be logs too.
 - `INPUT.SimStats = 1` uses the global random number stream: set `rng` before the call for reproducible
-  numbers. A mean of Inf is a result: the fitted distribution has no finite mean (log-logistic with sigma >= 1); report the
-  median. An s.e. or upper limit of Inf means that the mean is infinite in a part of the parameter draws (README, "Results").
+  numbers (`INPUT.SimDraws`, default 10000, is the number of parameter draws). A mean of Inf is a result: the fitted
+  distribution has no finite mean (log-logistic with sigma >= 1); report the median. An s.e. or upper limit of Inf means that
+  the mean is infinite in a part of the parameter draws (README, "Results").
 - Standard errors and limits of the mean, median and quantiles of WTP from `SimStats` of a version before 25 December 2026 are
   too large, for the mean by a factor of about sqrt(1 + n/1000) (README, "Results estimated with earlier versions").
 - Log-likelihoods are comparable between distributions only for the same data and the same treatment of

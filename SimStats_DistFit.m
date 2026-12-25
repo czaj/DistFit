@@ -222,8 +222,8 @@ function x = RicianInv(q,s,sigma)
 r = s./sigma;
 z = norminv(q);
 x = r + z + 1./(2*r) - z./(4*r.^2); % for large r, with an error below 1e-6 of x
-I = find(r < 50);
-if ~isempty(I)
+K = find(r < 50);
+if ~isempty(K)
     k = (1:199)./sqrt(4*(1:199).^2-1); % 200 nodes and weights of Gauss-Legendre quadrature on [-pi/2,pi/2]
     [U,T] = eig(diag(k,1) + diag(k,-1));
     t = diag(T)'*pi/2;
@@ -235,20 +235,23 @@ if ~isempty(I)
     y = sqrt((2+l).*max(1 + h.*c.*(h-1-0.5*(2-h).*m.*c) + z.*h.*sqrt(2*c).*(1+0.5*m.*c),1e-6).^(1./h));
     lo = zeros(size(q));
     hi = r + sqrt(-2*log1p(-q)); % |(r,0) + Z| <= r + |Z|
-    for it = 1:100
-        yI = min(y(I),hi(I));
-        F = (normpdf(yI*sin(t) - repmat(r(I),[1,200])).*erf(yI*cos(t)/sqrt(2)).*(yI*cos(t)))*w - q(I); % CDF: integral over the angle
-        lo(I(F < 0)) = yI(F < 0);
-        hi(I(F >= 0)) = yI(F >= 0);
-        yN = yI - F./(yI.*exp(-(yI-r(I)).^2/2).*besseli(0,r(I).*yI,1));
-        J = ~(yN > lo(I) & yN < hi(I));
-        mid = (lo(I)+hi(I))/2;
-        yN(J) = mid(J);
-        y(I) = yN;
-        x(I) = yN;
-        I = I(abs(yN-yI) > 1e-10*(1+yN));
-        if isempty(I)
-            break
+    for i0 = 0:1e4:numel(K)-1 % blocks, to limit the memory
+        I = K(i0+1:min(i0+1e4,end));
+        for it = 1:100
+            yI = min(y(I),hi(I));
+            F = (normpdf(yI*sin(t) - repmat(r(I),[1,200])).*erf(yI*cos(t)/sqrt(2)).*(yI*cos(t)))*w - q(I); % CDF: integral over the angle
+            lo(I(F < 0)) = yI(F < 0);
+            hi(I(F >= 0)) = yI(F >= 0);
+            yN = yI - F./(yI.*exp(-(yI-r(I)).^2/2).*besseli(0,r(I).*yI,1));
+            J = ~(yN > lo(I) & yN < hi(I));
+            mid = (lo(I)+hi(I))/2;
+            yN(J) = mid(J);
+            y(I) = yN;
+            x(I) = yN;
+            I = I(abs(yN-yI) > 1e-10*(1+yN));
+            if isempty(I)
+                break
+            end
         end
     end
 end

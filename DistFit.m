@@ -19,8 +19,9 @@ function Results = DistFit(INPUT,varargin)
 %   ExpB       0/1 for every parameter: 1 - the parameter enters the model as exp(b) (default all 0)
 %   HessEstFix covariance matrix of the estimates: 3 - inverse of the observed Hessian (default), 2 - BHHH with
 %              the Jacobian from jacobianest, 1 - BHHH with a finite-difference Jacobian, 0 - retained from fmincon
-%   SimStats   1 - mean, s.d., median and quantiles of the fitted distribution of WTP, with standard errors and limits from 1000 draws
+%   SimStats   1 - mean, s.d., median and quantiles of the fitted distribution of WTP, with standard errors and limits from random draws
 %              of the parameters (default 0; SimStats_DistFit.m has the definitions, also for a mean that is infinite in some draws)
+%   SimDraws   number of draws of the parameters for SimStats (default 10000)
 %   RealMin    1 - probabilities floored at eps before taking logs (default), 0 - no floor
 %   Algorithm  'interior-point' (default; 'sqp' for Johnson SB and SL), 'sqp', 'active-set', or 'search' (fminsearch)
 %   MaxIter    maximum number of iterations (default 1000, with 10 x MaxIter function evaluations)
@@ -34,8 +35,8 @@ function Results = DistFit(INPUT,varargin)
 % Results - structure with beta, std, pv, stars (estimates, standard errors, p-values, *** p < 0.01,
 %   ** p < 0.05, * p < 0.10), fval (log-likelihood), AIC, AICc, BIC (divided by n), ModelDiagnostics, hess,
 %   ihess, HessEstFix (the method actually used), flag and out (of fmincon or fminsearch), b0, BActive, Spike,
-%   Censor0, R_out (the results table as a cell array; xlsResults saves it) and, with SimStats = 1, stats and
-%   stats_out.
+%   Censor0, R_out (the results table as a cell array; xlsResults saves it) and, with SimStats = 1, stats,
+%   stats_out and SimDraws.
 %
 % The parameter vector is ordered: distribution parameters, spike, covariates of the first, ..., of the last
 % distribution parameter, covariates of the spike. README.md has the likelihood of each kind of observation, the
@@ -113,6 +114,11 @@ if ~islogical(INPUT.SimStats)
     else
         error('INPUT.SimStats value not logical')
     end
+end
+if ~isfield(INPUT,'SimDraws') || isempty(INPUT.SimDraws)
+    INPUT.SimDraws = 1e4;
+elseif ~isnumeric(INPUT.SimDraws) || ~isscalar(INPUT.SimDraws) || ~(INPUT.SimDraws >= 100) || ~isfinite(INPUT.SimDraws) || INPUT.SimDraws ~= round(INPUT.SimDraws)
+    error('INPUT.SimDraws (number of draws of the parameters for INPUT.SimStats = 1) must be an integer of at least 100')
 end
 if ~isfield(INPUT,'HessEstFix') || isempty(INPUT.HessEstFix)
     INPUT.HessEstFix = 3;
@@ -1275,7 +1281,7 @@ if INPUT.SimStats
         cprintf(rgb('DarkOrange'), 'WARNING: AVC is not positive semi-definite - aborting simulation of descriptive statistics \n')
     else
 
-        sim1 = 1e3; % parameter draws
+        sim1 = double(INPUT.SimDraws); % parameter draws
 
         Bi = mvnrnd(Results.beta,Results.ihess,sim1)'; % draw parameter distributions taking uncertainty (standard errors) into account
         Bi(INPUT.ExpB(:),:) = exp(Bi(INPUT.ExpB(:),:)); % as in LL_DistFit: exp() of the parameters with ExpB = 1
@@ -1313,6 +1319,7 @@ if INPUT.SimStats
         
         Results.stats = stats;
         Results.stats_out = stats_out;       
+        Results.SimDraws = sim1;
        
         fprintf('\n\n%s\n','Fitted distribution descriptive statistics:')
         [~,mCW3] = CellColumnWidth(stats_out); % width and max width of each column

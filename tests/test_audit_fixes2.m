@@ -381,7 +381,7 @@ for i = 1:3
         r(j,:) = R.stats(2,[1 3 10])./se; v(j,:) = (R.stats(1,[1 3 10]) - g(R.beta))./se;
     end
     T = tcheck(T, ['(u) SimStats, ' D{i,2} ': s.e. of the mean, median and 90% quantile = delta method (no covariate, covariate, spike, both)'], ...
-        all(abs(r(:) - 1) < 0.12) && all(abs(v(:)) < 0.25), sprintf('s.e./delta method: %s', mat2str(r, 3)));
+        all(abs(r(:) - 1) < 0.06) && all(abs(v(:)) < 0.1), sprintf('s.e./delta method: %s', mat2str(r, 3)));
 end
 
 % (v) SimStats_DistFit: mean, s.d., quantiles, P(W <= 0) and P(W = 0) of every distribution against the probabilities in LL_DistFit, without
@@ -423,6 +423,21 @@ for i = 1:4
 end
 T = tcheck(T, '(w) SimStats: mean infinite in 1, 5, 30 and 70% of the parameter draws: upper limit Inf from 2.5%, s.e. Inf from 16%, value Inf from 50%', ...
     ok && isequal(isinf(S), logical([0 0 0 1; 0 0 1 1; 0 0 0 0; 0 1 1 1])), sprintf('value, s.e., limits (columns: shares) %s', mat2str(S, 4)));
+
+% (x) SimStats: 10000 draws of the parameters by default, INPUT.SimDraws changes the number; the draws are those of mvnrnd from N(beta, ihess)
+rng(532, 'twister'); w = lognrnd(3, 0.7, 400, 1); w(rand(400,1) < 0.2) = 0;
+I = struct('bounds', payment_card(w, cuts, 'exact'), 'Spike', 1, 'SimStats', 1);
+rng(533, 'twister'); R1 = dfit(I, 11);
+I.SimDraws = 1000; rng(533, 'twister'); R2 = dfit(I, 11);
+rng(533, 'twister'); b = mvnrnd(R2.beta, R2.ihess, 1000)'; S = SimStats_DistFit(11, b(1:2,:), normcdf(b(3,:)), true, false);
+try
+    I.SimDraws = 12.5; dfit(I, 11); refused = false;
+catch
+    refused = true;
+end
+T = tcheck(T, '(x) SimStats: INPUT.SimDraws draws of the parameters from N(beta, ihess), 10000 by default; 12.5 is refused', ...
+    R1.SimDraws == 1e4 && R2.SimDraws == 1000 && isequal(R1.beta, R2.beta) && isequaln(S, R2.stats) && ~isequaln(R1.stats, R2.stats) && refused, ...
+    sprintf('mean and s.e. with 10000 draws %s, with 1000 %s', mat2str(R1.stats(1:2,1)', 5), mat2str(R2.stats(1:2,1)', 5)));
 end
 
 
