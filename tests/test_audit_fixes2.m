@@ -295,6 +295,17 @@ for i = 1:3
     T = tcheck(T, ['(m) spike with exact zeros, ' w{i,3} ': LL = LL of the positive values + LL of the share of zeros'], abs(R.fval - R0.fval - bin) < 0.01, ...
         sprintf('LL %.4f, separately %.4f; beta %s, positive values alone %s', R.fval, R0.fval + bin, mat2str(R.beta', 4), mat2str(R0.beta', 4)));
 end
+
+% (n) SimStats: mean of a distribution with a heavy right tail, and of a censored one
+rng(514, 'twister');
+w = exp(3 + 0.8*log(1./rand(1000,1) - 1));
+R = dfit(struct('bounds', payment_card(w, cuts), 'SimStats', 1), 12);
+m = exp(R.beta(1))*pi*R.beta(2)/sin(pi*R.beta(2));
+T = tcheck(T, '(n) SimStats: mean of a log-logistic distribution with sigma = 0.8 as in the formula', abs(R.stats(1,1)/m - 1) < 0.05, sprintf('SimStats %.2f, formula at the estimates %.2f', R.stats(1,1), m));
+w = max(5 + 20*trnd(3, 1000, 1), 0);
+R = dfit(struct('bounds', [w w], 'Censor0', 1, 'SimStats', 1), 4);
+m = integral(@(x) tcdf(-(x - R.beta(1))/R.beta(2), R.beta(3)), 0, Inf); % integral of P(WTP > x)
+T = tcheck(T, '(n) SimStats: mean of max(WTP*,0), t location-scale with censoring at 0, equal to the integral of P(WTP > x)', abs(R.stats(1,1)/m - 1) < 0.02, sprintf('SimStats %.3f, integral at the estimates %.3f', R.stats(1,1), m));
 end
 
 

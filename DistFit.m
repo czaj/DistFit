@@ -1423,6 +1423,17 @@ if INPUT.SimStats
         StatsDraws(NoWTP_tmp,end) = NaN;
         stats_out(1,2:7+6) = {'mean','s.d.','median','q0.025','q0.1','q0.25','q0.33','q0.66','q0.75','q0.9','q0.975','p(W <= 0)'};
         stats = [nanmedian(StatsDraws,1); nanstd(StatsDraws,[],1); quantile(StatsDraws,0.025,1); quantile(StatsDraws,0.975,1)];
+        % the mean of a distribution with a heavy right tail depends on rare large values that most samples of sim2 draws do not
+        % contain, so the median of the sample means is too low (log-logistic with sigma = 0.8: by 20%); the value reported is
+        % the median of the exact means
+        MeanDraws = NaN(sim1,1);
+        for i = 1:sim1
+            MeanDraws(i) = MeanWTP(dist,bDist(:,i),INPUT.Censor0);
+        end
+        if INPUT.Spike
+            MeanDraws = (1-pSpike(:)).*MeanDraws;
+        end
+        stats(1,1) = nanmedian(MeanDraws);
         if INPUT.Spike % probability of the spike (structural zero), column 13 as before
             stats = [stats, [median(pSpike); std(pSpike); quantile(pSpike,0.025); quantile(pSpike,0.975)]]; %#ok<AGROW> % median, as the other columns
             stats_out(1,end+1) = {'p.spike'};
@@ -1514,6 +1525,94 @@ function f = LLNoFloor(b,LLfun0,LLhat,AtFloor)
 % floor (or at the cap of a probability at 1) at the estimates keep the value they have there
 f = LLfun0(b);
 f(AtFloor) = LLhat(AtFloor);
+
+
+
+function m = MeanWTP(dist,b,Censor0)
+% mean of WTP for the distribution parameters b, with Censor0 = 1 of max(WTP*,0); Inf if it is infinite (t location-scale with
+% nu <= 1: if it does not exist), NaN for parameters outside the parameter space
+m = NaN;
+if ~Censor0
+    switch dist
+        case {0,1} % Normal, Logistic
+            if b(2) > 0, m = b(1); end
+        case 2 % Extreme Value
+            m = evstat(b(1),b(2));
+        case 3 % Generalized Extreme Value
+            m = gevstat(b(1),b(2),b(3));
+        case 4 % tLocationScale
+            if b(2) > 0 && b(3) > 1, m = b(1); elseif b(2) > 0 && b(3) > 0, m = Inf; end
+        case 5 % Uniform
+            m = unifstat(b(1),b(2));
+        case 6 % Johnson SU
+            if b(2) > 0 && b(4) > 0, m = b(3) - b(4)*exp(1/(2*b(2)^2))*sinh(b(1)/b(2)); end
+        case 10 % Exponential
+            m = expstat(b(1));
+        case 11 % Lognormal
+            m = lognstat(b(1),b(2));
+        case 12 % Loglogistic
+            if b(2) >= 1, m = Inf; elseif b(2) > 0, m = exp(b(1))*pi*b(2)/sin(pi*b(2)); end
+        case 13 % Weibull
+            m = wblstat(b(1),b(2));
+        case 14 % Rayleigh
+            m = raylstat(b(1));
+        case 15 % Gamma
+            m = gamstat(b(1),b(2));
+        case 16 % BirnbaumSaunders
+            if b(1) > 0 && b(2) > 0, m = b(1)*(1 + b(2)^2/2); end
+        case 17 % Generalized Pareto
+            m = gpstat(b(1),b(2),b(3));
+        case 18 % InverseGaussian
+            if b(1) > 0 && b(2) > 0, m = b(1); end
+        case 19 % Nakagami
+            if b(1) > 0 && b(2) > 0, m = exp(gammaln(b(1)+0.5) - gammaln(b(1)))*sqrt(b(2)/b(1)); end
+        case 20 % Rician
+            if b(1) >= 0 && b(2) > 0, x = b(1)^2/(4*b(2)^2); m = b(2)*sqrt(pi/2)*((1+2*x)*besseli(0,x,1) + 2*x*besseli(1,x,1)); end
+        case 21 % Johnson SB
+            if b(2) > 0 && b(4) > 0, m = b(3) + b(4)*integral(@(z) normpdf(z)./(1 + exp(-(z - b(1))/b(2))),-Inf,Inf); end
+        case 22 % Johnson SL
+            if b(2) > 0 && b(4) > 0, m = b(3) + b(4)*exp(1/(2*b(2)^2) - b(1)/b(2)); end
+        case 23 % Truncated normal
+            if b(2) > 0, m = b(1) + b(2)*sqrt(2/pi)/erfcx(-b(1)/b(2)/sqrt(2)); end
+        case 31 % Poisson
+            if b(1) > 0, m = b(1); end
+        case 32 % Negative Binomial
+            m = nbinstat(b(1),b(2));
+    end
+else % E[max(WTP*,0)]
+    switch dist
+        case 0
+            if b(2) > 0, z = b(1)/b(2); m = b(1)*normcdf(z) + b(2)*normpdf(z); end
+        case 1
+            if b(2) > 0, z = b(1)/b(2); m = b(2)*(max(z,0) + log1p(exp(-abs(z)))); end
+        case 2
+            if b(2) > 0, m = b(2)*expint(exp(-b(1)/b(2))); end
+        case 3 % t = -log(F(WTP*)) is exponential with mean 1; WTP* > 0 for t < t0
+            k = b(1); s = b(2); mu = b(3);
+            if s > 0 && abs(k) < 1e-7
+                t0 = exp(mu/s); m = mu*(1-exp(-t0)) + s*(-psi(1) + expint(t0));
+                if t0 < 700, m = m + mu*exp(-t0); end % exp(-t0)*log(t0)
+            elseif s > 0
+                if 1 - k*mu/s > 0, t0 = (1 - k*mu/s)^(-1/k); elseif k > 0, t0 = Inf; else, t0 = 0; end
+                if t0 == 0, m = 0; elseif k >= 1, m = Inf; else, m = (mu - s/k)*(1-exp(-t0)) + s/k*gamma(1-k)*gammainc(t0,1-k); end
+            end
+        case 4
+            if b(2) > 0 && b(3) > 1e7
+                m = MeanWTP(0,b(1:2),true); % normal
+            elseif b(2) > 0 && b(3) > 1
+                a = -b(1)/b(2); m = b(1)*tcdf(-a,b(3)) + b(2)*tpdf(a,b(3))*(b(3) + a^2)/(b(3) - 1);
+            elseif b(2) > 0 && b(3) > 0
+                m = Inf;
+            end
+        case 5
+            if b(2) > b(1), m = (max(b(2),0)^2 - max(b(1),0)^2)/(2*(b(2) - b(1))); end
+        case 6
+            if b(2) > 0 && b(4) > 0
+                z = b(1) + b(2)*asinh(-b(3)/b(4)); % WTP* > 0 above this value of the standard normal
+                m = b(3)*normcdf(-z) + b(4)/2*(exp(1/(2*b(2)^2) - b(1)/b(2))*normcdf(1/b(2) - z) - exp(1/(2*b(2)^2) + b(1)/b(2))*normcdf(-1/b(2) - z));
+            end
+    end
+end
 
 
 
