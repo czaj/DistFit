@@ -257,6 +257,22 @@ dfit(struct('bounds', B), 0);
 s1 = warning('query', ids{1}); s2 = warning('query', ids{2});
 warning(s0);
 T = tcheck(T, '(j) the state of MATLAB''s warnings is the same after DistFit as before', strcmp(s1.state, 'on') && strcmp(s2.state, 'on'), sprintf('%s: %s, %s: %s', ids{1}, s1.state, ids{2}, s2.state));
+
+% (k) units of WTP: the same maximum when the amounts are a million times larger or smaller
+rng(511, 'twister');
+B = payment_card(lognrnd(3, 0.6, 500, 1), cuts);
+d = [0 6 15 19 20]; v = zeros(numel(d), 3);
+for i = 1:numel(d)
+    for j = 1:3
+        R = dfit(struct('bounds', B*10^(6*(j-2))), d(i)); v(i,j) = R.fval;
+    end
+end
+T = tcheck(T, '(k) LL does not depend on the units of WTP (normal, Johnson SU, gamma, Nakagami, Rician; amounts / 1e6, x 1, x 1e6)', ...
+    all(max(v,[],2) - min(v,[],2) < 0.01), sprintf('LL %s', mat2str(v, 7)));
+x = 1 + randi(6, 500, 1); % and of a covariate
+R1 = dfit(struct('bounds', B, 'X', x), 3);
+R2 = dfit(struct('bounds', B, 'X', x*1e4), 3);
+T = tcheck(T, '(k) LL does not depend on the units of a covariate (generalized extreme value, x and 10 000 x)', abs(R1.fval - R2.fval) < 0.01, sprintf('LL %.4f and %.4f', R1.fval, R2.fval));
 end
 
 

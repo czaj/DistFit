@@ -291,6 +291,35 @@ midpoint = mean(bounds_tmp,2);
 midpoint(~isfinite(midpoint)) = bounds_tmp(~isfinite(midpoint),2);
 midpoint(~isfinite(midpoint)) = bounds_tmp(~isfinite(midpoint),1);
 
+% Units of WTP: fmincon starts from a unit Hessian and stops when a step is below 1e-12 of the parameters. The derivatives with
+% respect to the parameters that have the units of WTP (mu, sigma ...; omega of the Nakagami distribution: their square) are
+% inversely proportional to these units, so with WTP in thousands or millions the optimizer hardly moved them and stopped near
+% the starting values. With the default options it works with these parameters (and the constraints) divided by a power of 10
+% that brings the s.d. of the midpoints to about 10, if it is not between 1 and 100. The starting values are computed in these
+% units too. The results are reported in the units of the data.
+Unit_tmp = 1;
+if std(midpoint) > 100 || (std(midpoint) > 0 && std(midpoint) < 1)
+    Unit_tmp = 10^round(log10(std(midpoint)/10));
+end
+switch dist % power of the units of WTP in each distribution parameter
+    case {11,12,32} % Lognormal, Loglogistic (parameters of log(WTP)), Negative Binomial
+        Dim_tmp = zeros(1,numDistParam);
+    case {3,17} % Generalized Extreme Value, Generalized Pareto
+        Dim_tmp = [0 1 1];
+    case 4 % tLocationScale
+        Dim_tmp = [1 1 0];
+    case {6,21,22} % Johnson
+        Dim_tmp = [0 0 1 1];
+    case {13,16} % Weibull, BirnbaumSaunders
+        Dim_tmp = [1 0];
+    case 15 % Gamma
+        Dim_tmp = [0 1];
+    case 19 % Nakagami
+        Dim_tmp = [0 2];
+    otherwise
+        Dim_tmp = ones(1,numDistParam);
+end
+
 b0Auto = ~exist('b0','var') || isempty(b0); % starting values computed below (not given by the user)
 if ~exist('b0','var') || isempty(b0)
     OptimOptFit = statset('gevfit');
@@ -300,6 +329,12 @@ if ~exist('b0','var') || isempty(b0)
     warning('off','stats:gevfit:ConvergedToBoundary')
     warning('off','stats:mlecov:NonPosDefHessian')
     % OptimOptFit.Display = 'iter';
+    
+    FitUnit_tmp = 1;
+    if any(dist == [0:4,6,10,13:20,23]) % distributions fitted to the midpoints in the units of Unit_tmp
+        FitUnit_tmp = Unit_tmp;
+        midpoint = midpoint/Unit_tmp;
+    end
     
     switch dist
         
@@ -406,6 +441,7 @@ if ~exist('b0','var') || isempty(b0)
             end
     end
     
+    b0 = b0.*FitUnit_tmp.^Dim_tmp;
     b0 = [b0 pSpike zeros(1,numX*(numDistParam + INPUT.Spike))];    
 end
 
@@ -668,6 +704,25 @@ if nRow_tmp > 0
     end
 end
 
+% units used by the optimizer (see "Units of WTP" above) for each parameter and each constraint
+UnitScale = Unit_tmp.^[Dim_tmp, zeros(1,INPUT.Spike), reshape(repmat(Dim_tmp,numX,1),1,[]), zeros(1,numX*INPUT.Spike)]';
+XScale_tmp = 10.^round(log10(sqrt(mean(INPUT.X.^2,1)))); % the same for covariates in units that are far too large (income) or too small
+XScale_tmp(~(XScale_tmp > 100 | XScale_tmp < 0.01) | XScale_tmp == 0) = 1;
+UnitScale(numDistParam+INPUT.Spike+1:end) = UnitScale(numDistParam+INPUT.Spike+1:end)./repmat(XScale_tmp',numDistParam+INPUT.Spike,1);
+RowScale = ones(size(A,1),1); % units of each constraint
+if OptimOptDefault
+    RowScale = max(bsxfun(@times,abs(A(:,1:numDistParam)),UnitScale(1:numDistParam)'),[],2);
+    RowScale(RowScale == 0) = 1; % spike index
+    A = bsxfun(@rdivide,A,RowScale);
+    C = C./RowScale;
+end
+UnitScale(INPUT.ExpB(:)) = 1; % these parameters are logs
+UnitScale = UnitScale(INPUT.BActive); % active parameters
+ParScale = ones(size(UnitScale)); % the same for the optimizer
+if OptimOptDefault
+    ParScale = UnitScale;
+end
+
 % INPUT.ExpB: a parameter with ExpB = 1 enters the model as exp(b), so a constraint involving it is nonlinear in b:
 % A*b_e <= C, where b_e is b with exp() applied to these parameters; such rows are passed to fmincon as nonlinear constraints
 NonLin_tmp = any(A(:,INPUT.ExpB(:)) ~= 0,2);
@@ -707,13 +762,13 @@ else
     % likewise, so that the problem is the same). It starts from a unit Hessian: with the sum over all observations its first
     % steps are as long as the trust region allows, whatever the scale of the parameters, and can end where the likelihood
     % is flat (a shape parameter of 900), from where the optimizer does not return. The iterations and the results are
-    % reported for -LL.
+    % reported for -LL and the parameters in the units of the data (see "Units of WTP" above).
     ObjScale = 1;
     if OptimOptDefault
         ObjScale = size(INPUT.bounds,1);
-        INPUT.OptimOpt.OutputFcn = @(x,optimvalues,state) OutputScaled(x,optimvalues,state,ObjScale);
+        INPUT.OptimOpt.OutputFcn = @(x,optimvalues,state) OutputScaled(x,optimvalues,state,ObjScale,ParScale);
     end
-    Optimizer = @(bStart) fmincon(@(b) -sum(LLfun(b))/ObjScale,bStart,A,C,[],[],[],[],nonlcon,INPUT.OptimOpt);
+    Optimizer = @(bStart) RunOptimizer(@(b) -sum(LLfun(b))/ObjScale,bStart,A,C,nonlcon,INPUT.OptimOpt,ParScale);
     [Results.beta, Results.fval, Results.flag, Results.out, Results.lambda, Results.grad, Results.hess] = Optimizer(b0(INPUT.BActive));
 
     % Zeros coded in an interval [l, u) can come from the spike or from the distribution, so the model can have two maxima.
@@ -747,7 +802,7 @@ else
         options_tmp.Display = 'off';
         b1 = Results.beta;
         for Limit_tmp = [[0.05, 1e-7]*exp(median(Contr_tmp,'omitnan')), realmin]
-            b2 = fmincon(@(b) -sum(max(LLfunP(b),log(Limit_tmp)*INPUT.WT))/ObjScale,b1,A,C,[],[],[],[],nonlcon,options_tmp);
+            b2 = RunOptimizer(@(b) -sum(max(LLfunP(b),log(Limit_tmp)*INPUT.WT))/ObjScale,b1,A,C,nonlcon,options_tmp,ParScale);
             Results = KeepBetter(Results,Optimizer,b2,b0,INPUT.BActive);
         end
     end
@@ -756,6 +811,10 @@ else
     Results.grad = Results.grad*ObjScale;
     Results.hess = Results.hess*ObjScale;
     Results.lambda = structfun(@(v) v*ObjScale,Results.lambda,'UniformOutput',false);
+    Results.lambda.ineqlin = Results.lambda.ineqlin./RowScale(~NonLin_tmp);
+    if any(NonLin_tmp)
+        Results.lambda.ineqnonlin = Results.lambda.ineqnonlin./RowScale(NonLin_tmp);
+    end
     Results.out.firstorderopt = Results.out.firstorderopt*ObjScale;
 
 end
@@ -1403,6 +1462,18 @@ b(BActive) = bActive;
 
 
 
+function [beta,fval,flag,out,lambda,grad,hess] = RunOptimizer(Obj,bStart,A,C,nonlcon,OptimOpt,ParScale)
+% fmincon for the parameters divided by ParScale; inputs and outputs in the units of the data
+if ~isempty(nonlcon)
+    nonlcon = @(b) nonlcon(b.*ParScale);
+end
+[beta,fval,flag,out,lambda,grad,hess] = fmincon(@(b) Obj(b.*ParScale),bStart(:)./ParScale,bsxfun(@times,A,ParScale'),C,[],[],[],[],nonlcon,OptimOpt);
+beta = beta.*ParScale;
+grad = grad./ParScale;
+hess = hess./(ParScale*ParScale');
+
+
+
 function Results = KeepBetter(Results,Optimizer,bStart,b0,BActive)
 % another run of the optimizer from bStart (active parameters); its solution replaces the one in Results if it is better
 [beta, fval, flag, out, lambda, grad, hess] = Optimizer(bStart);
@@ -1414,8 +1485,10 @@ end
 
 
 
-function stop = OutputScaled(x,optimvalues,state,ObjScale)
-% outputf of Tools with the values of -LL (the optimizer works with -LL/ObjScale)
+function stop = OutputScaled(x,optimvalues,state,ObjScale,ParScale)
+% outputf of Tools with the values of -LL and the parameters in the units of the data (the optimizer works with -LL/ObjScale
+% and the parameters divided by ParScale)
+x = x(:).*ParScale;
 optimvalues.fval = optimvalues.fval*ObjScale;
 if isfield(optimvalues,'firstorderopt')
     optimvalues.firstorderopt = optimvalues.firstorderopt*ObjScale;
