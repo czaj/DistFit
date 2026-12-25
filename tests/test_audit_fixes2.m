@@ -16,10 +16,37 @@ se = sqrt(diag(inv(numhess(nll, R.beta))));
 rel = max(abs(R.std - se) ./ se);
 T = tcheck(T, '(a) observed Hessian: s.e. equal those from central differences (negative binomial, correlated parameters)', ...
     rel < 1e-3 && abs(R.hess(1,2)) > 0.1*sqrt(R.hess(1,1)*R.hess(2,2)), sprintf('max rel. diff. of s.e. %.2g, hess(1,2) = %.4g', rel, R.hess(1,2)));
+%     closed forms: a normal regression on a covariate that is not centred (constant and slope correlated), and the
+%     gamma distribution with a large shape parameter (a and b correlated)
+rng(508, 'twister');
+Z = [ones(n,1), 1.8 + 6.2*rand(n,1)]; % a constant and age in decades
+w = Z*[20; 2] + 10*randn(n,1);
+Rn = dfit(struct('bounds', [w w], 'X', Z(:,2), 'BActive', [1 1 1 0]), 0);
+s = sqrt(mean((w - Z*(Z\w)).^2)); V = inv(Z'*Z);
+se = s*[sqrt(V(1,1)); 1/sqrt(2*n); sqrt(V(2,2))];
+rel = max(abs(Rn.std(1:3) - se) ./ se);
+T = tcheck(T, '(a) normal with a covariate that is not centred, exact values: s.e. of the constant, sigma and the slope as in a linear regression', ...
+    rel < 1e-4, sprintf('s.e. %s, regression %s', mat2str(Rn.std(1:3)', 4), mat2str(se', 4)));
+rng(509, 'twister');
+w = gamrnd(12, 2.5, n, 1);
+Rg = dfit(struct('bounds', [w w]), 15);
+a = Rg.beta(1); b = Rg.beta(2);
+se = sqrt(diag(inv(n*[psi(1,a), 1/b; 1/b, a/b^2])));
+rel = max(abs(Rg.std - se) ./ se);
+T = tcheck(T, '(a) gamma with shape 12, exact values: s.e. from the closed form of the information matrix', ...
+    rel < 1e-4, sprintf('s.e. %s, closed form %s', mat2str(Rg.std', 4), mat2str(se', 4)));
 R1 = dfit(struct('bounds', [y y], 'HessEstFix', 1), 32, R.beta);
 R2 = dfit(struct('bounds', [y y], 'HessEstFix', 2), 32, R.beta);
 rel = max(abs(R2.std - R1.std) ./ R1.std);
 T = tcheck(T, '(a) BHHH: HessEstFix = 2 (jacobianest) gives the s.e. of HessEstFix = 1 (finite differences)', ...
+    R1.HessEstFix == 1 && R2.HessEstFix == 2 && rel < 1e-3, sprintf('max rel. diff. %.2g; s.e. %s', rel, mat2str(R2.std', 4)));
+rng(510, 'twister');
+w = max(evrnd(32.7, 4.7, n, 1), 0); w(rand(n,1) < 0.25) = 0;
+Bz = payment_card(w, [0 22 27 29.5 31.5 33.5 35 37]); % the zeros are in the lowest class [0 22), with 10% of the positive WTP
+R1 = dfit(struct('bounds', Bz, 'Spike', 1, 'HessEstFix', 1), 2);
+R2 = dfit(struct('bounds', Bz, 'Spike', 1, 'HessEstFix', 2), 2, R1.beta);
+rel = max(abs(R2.std - R1.std) ./ R1.std);
+T = tcheck(T, '(a) BHHH with a spike and zeros in the class [0 22): HessEstFix = 2 gives the s.e. of HessEstFix = 1', ...
     R1.HessEstFix == 1 && R2.HessEstFix == 2 && rel < 1e-3, sprintf('max rel. diff. %.2g; s.e. %s', rel, mat2str(R2.std', 4)));
 
 % (b) interval probabilities in the upper tail: from the upper-tail probabilities, not F(u) - F(l)

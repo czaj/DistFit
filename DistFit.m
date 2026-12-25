@@ -715,6 +715,15 @@ end
 if INPUT.HessEstFix == 2
 %     Results.jacobian2 = jacobianest(@(B) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,B),Results.beta);
     jacobian = jacobianest(LLfunD,Results.beta);
+    % A contribution can be flat far from the estimates without any floor: with a spike an interval that includes 0 gives
+    % log(p + (1-p)*P(interval)), and P(interval) vanishes on both sides. jacobianest can then return a score of (nearly) 0.
+    % All scores are compared with finite differences (step relative to the parameter) and taken from them where the two
+    % differ by more than 0.1% of the root mean square score of the parameter.
+    Scale_tmp = max(abs(Results.beta),0.01);
+    jacobian_tmp = numdiff(@(z) LLfunD(Results.beta + Scale_tmp.*(z - 1)),LLfunD(Results.beta),ones(size(Results.beta)),true);
+    jacobian_tmp = bsxfun(@rdivide,jacobian_tmp,Scale_tmp');
+    Diff_tmp = bsxfun(@gt,abs(jacobian - jacobian_tmp),1e-3*sqrt(mean(jacobian_tmp.^2,1)));
+    jacobian(Diff_tmp) = jacobian_tmp(Diff_tmp);
     Results.hess = jacobian'*jacobian;
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
