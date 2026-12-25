@@ -79,7 +79,7 @@ end
 
 function [R, msg] = runver(dir, INPUT, dist)
 R = []; msg = '';
-p = path;
+p = path; d0 = cd(dir); % the current folder comes before the path
 addpath(dir, '-begin'); rehash; clear DistFit LL_DistFit
 try
     assert(strcmp(fileparts(which('DistFit')), dir), 'wrong DistFit on path');
@@ -88,7 +88,7 @@ try
 catch err
     msg = err.message;
 end
-path(p); rehash; clear DistFit LL_DistFit
+cd(d0); path(p); rehash; clear DistFit LL_DistFit
 end
 
 function [v, c] = llat(dir, bounds, dist, b, newsig, spike)
@@ -96,7 +96,7 @@ function [v, c] = llat(dir, bounds, dist, b, newsig, spike)
 if nargin < 6
     spike = false;
 end
-p = path;
+p = path; d0 = cd(dir);
 addpath(dir, '-begin'); rehash; clear LL_DistFit
 n = size(bounds, 1);
 if newsig
@@ -105,7 +105,7 @@ else
     c = LL_DistFit(bounds, zeros(n,0), ones(n,1), dist, spike, 1, false(numel(b),1), b);
 end
 v = sum(c);
-path(p); rehash; clear LL_DistFit
+cd(d0); path(p); rehash; clear LL_DistFit
 end
 
 function r = maxreldiff(a, b)
