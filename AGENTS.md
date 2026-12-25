@@ -58,7 +58,7 @@ errors and significance stars (*** p<0.01, ** p<0.05, * p<0.10).
 - Standard errors come from the inverse of the observed Hessian (`INPUT.HessEstFix = 3`, the default). Do not
   switch to BHHH (1, 2) or to robust (sandwich) standard errors unless the user asks. `Results.HessEstFix` says
   which matrix was used: if it is not 3, the Hessian was not positive definite and the output has a warning -
-  report that.
+  report that. Standard errors of Inf or NaN mean that the model is not identified or an estimate is at the limit of its range.
 - Significance stars: `***` p < 0.01, `**` p < 0.05, `*` p < 0.10 (two-sided z test of the parameter against 0).
   Report estimates that are not significant too.
 - Do not change defaults, option names, the layout of `R_out` or file names: scripts and stored results of
@@ -72,9 +72,10 @@ errors and significance stars (*** p<0.01, ** p<0.05, * p<0.10).
   zero. If zeros are known separately, a positive answer in the lowest class is `[realmin u]` (README, "Coding
   the responses").
 - `INPUT.ExpB = 1` for a parameter means that the model uses `exp(b)`: `Results.beta` and its standard error
-  are then on the log scale, and starting values in `b0` must be logs too.
+  are then on the log scale (`log(sigma)` in the results table), and starting values in `b0` must be logs too.
 - `INPUT.SimStats = 1` uses the global random number stream: set `rng` before the call for reproducible
-  numbers. Its "s.e." row includes simulation noise (README, "Known limitations").
+  numbers. Its "s.e." row includes simulation noise (README, "Known limitations"). A mean of Inf is a result: the fitted
+  distribution has no finite mean (log-logistic with sigma >= 1); report the median.
 - Log-likelihoods are comparable between distributions only for the same data and the same treatment of
   zeros; a model with exact values has densities in its likelihood, so its LL changes with the units of WTP.
 - A very large standard error (a spike index near -8, nu, s or a Johnson parameter running away) means the
