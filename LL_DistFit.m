@@ -181,7 +181,7 @@ switch dist
     case 31 % Poisson % lambda>0
         F = cdf('Poisson',x,P(:,1),tail{:});
     case 32 % Negative Binomial % R>0, 0<P<1
-        F = cdf('Negative Binomial',x,P(:,1),P(:,2),tail{:});
+        F = NegBinCDF(x,P(:,1),P(:,2),tail{:}); % (cdf('Negative Binomial',...) is slow for vectors of parameters)
 end
 F = F(:);
 end
@@ -238,6 +238,26 @@ switch dist
         d = pdf('Negative Binomial',x,P(:,1),P(:,2));
 end
 d = d(:);
+end
+
+
+function F = NegBinCDF(x,R,P,tail)
+% CDF of the negative binomial distribution, elementwise: the incomplete beta function I_P(R,floor(x)+1); with tail = 'upper' 1 - CDF.
+% The values of MATLAB's nbincdf (to 1e-12), which uses the same function for the upper tail only: for the lower tail and vectors of
+% parameters it adds up a table of max(x) by n probabilities, so that with upper bounds in the thousands (incomes) one evaluation of
+% the likelihood took seconds.
+x = floor(x(:)); R = R(:).*ones(size(x)); P = P(:).*ones(size(x));
+Upper = nargin > 3 && strcmp(tail,'upper');
+F = double(repmat(Upper,size(x))); % x < 0
+F(x == Inf) = ~Upper;
+Valid = R > 0 & isfinite(R) & P > 0 & P <= 1;
+I = Valid & x >= 0 & isfinite(x);
+if Upper
+    F(I) = betainc(P(I),R(I),x(I)+1,'upper');
+else
+    F(I) = betainc(P(I),R(I),x(I)+1);
+end
+F(~Valid) = NaN; % invalid parameters (as MATLAB's cdf)
 end
 
 

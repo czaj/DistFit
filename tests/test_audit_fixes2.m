@@ -345,6 +345,16 @@ R = dfit(struct('bounds', [w w]), 17);
 R0 = dfit(struct('bounds', [w w], 'BActive', [1 1 0]), 17, [0.1; 25; min(w)]);
 T = tcheck(T, '(s) generalized Pareto, exact values: LL not below the LL with the threshold fixed at the smallest value', R.fval >= R0.fval - 0.01, ...
     sprintf('LL %.4f, threshold fixed %.4f; beta %s and %s', R.fval, R0.fval, mat2str(R.beta', 4), mat2str(R0.beta', 4)));
+
+% (t) negative binomial: interval probabilities as from MATLAB's nbincdf (called with scalar parameters), and an evaluation of the
+%     likelihood that does not take seconds when upper bounds are large (incomes in the thousands)
+rng(518, 'twister');
+l = [zeros(100,1); floor(3000*rand(1900,1))]; B = [l, l + 1 + floor(2000*rand(2000,1))]; B(1:50,2) = 1; B(51:60,2) = Inf; bNB = [0.6 0.002];
+p = nbincdf(B(:,2) - 1, bNB(1), bNB(2)) - nbincdf(B(:,1) - 1, bNB(1), bNB(2)); up = nbincdf(B(:,1) - 1, bNB(1), bNB(2)) > 0.5;
+p(up) = nbincdf(B(up,1) - 1, bNB(1), bNB(2), 'upper') - nbincdf(B(up,2) - 1, bNB(1), bNB(2), 'upper');
+t0 = tic; f = LL_DistFit(B, zeros(2000,0), ones(2000,1), 32, false, 0, false(2,1), bNB, false); t0 = toc(t0);
+T = tcheck(T, '(t) negative binomial with large bounds: probabilities as from nbincdf, evaluated in less than a second', max(abs(exp(f)./p - 1)) < 1e-9 && t0 < 1, ...
+    sprintf('largest relative difference %.1e, time %.3f s', max(abs(exp(f)./p - 1)), t0));
 end
 
 
