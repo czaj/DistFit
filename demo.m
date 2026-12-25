@@ -68,6 +68,14 @@ for i = 1:size(Distributions,1);
     LL(i,1:2) = {Distributions{i,2}, Results.(Distributions{i,2}).fval}; %#ok<SAGROW>
 end
 
+% comparison of the distributions (the same data and the same treatment of zeros), the lowest AIC first
+[~,Order] = sort(cellfun(@(x) Results.(x).AIC, Distributions(:,2)));
+fprintf('\n%-28s%14s%12s%12s%6s%12s\n','Distribution','LL','AIC/n','BIC/n','k','exit flag')
+for i = Order'
+    fprintf('%-28s%14.4f%12.4f%12.4f%6d%12d\n',Distributions{i,2},Results.(Distributions{i,2}).ModelDiagnostics([1:3,5]),Results.(Distributions{i,2}).flag)
+end
+fprintf('\n')
+
 for i = 1:size(Distributions,1);
     
     % the results table of each distribution is saved in the current folder (no Excel needed); the full path of the
