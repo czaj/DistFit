@@ -1390,7 +1390,11 @@ if INPUT.SimStats
 %                     pd = truncate(pd,0,+Inf)
 %                     Bmtx(i,:) = random('normal',bDist(1,i),bDist(2,i),[1,sim2]);
                     % normal(mu, sigma) truncated to [0, Inf): mu + sigma*Z, Z standard normal truncated to [-mu/sigma, Inf)
-                    Bmtx(i,:) = (trandn(-bDist(1,i)./bDist(2,i).*ones(sim2,1),Inf(sim2,1)).*bDist(2,i)+bDist(1,i))';
+                    if bDist(2,i) <= 0 % sigma>0
+                        Bmtx(i,:) = NaN;
+                    else
+                        Bmtx(i,:) = (trandn(-bDist(1,i)./bDist(2,i).*ones(sim2,1),Inf(sim2,1)).*bDist(2,i)+bDist(1,i))';
+                    end
                 end                
             case 31 % Poisson % lambda
                 for i = 1:sim1

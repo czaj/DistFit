@@ -306,6 +306,14 @@ w = max(5 + 20*trnd(3, 1000, 1), 0);
 R = dfit(struct('bounds', [w w], 'Censor0', 1, 'SimStats', 1), 4);
 m = integral(@(x) tcdf(-(x - R.beta(1))/R.beta(2), R.beta(3)), 0, Inf); % integral of P(WTP > x)
 T = tcheck(T, '(n) SimStats: mean of max(WTP*,0), t location-scale with censoring at 0, equal to the integral of P(WTP > x)', abs(R.stats(1,1)/m - 1) < 0.02, sprintf('SimStats %.3f, integral at the estimates %.3f', R.stats(1,1), m));
+
+% (o) SimStats: parameter draws of the truncated normal with sigma <= 0 are left out (here 3% of the draws)
+rng(520, 'twister');
+w = 5 + 25*trandn(-5/25*ones(40,1), Inf(40,1));
+R = dfit(struct('bounds', floor([w w]/10)*10 + [zeros(40,1) 10*ones(40,1)], 'SimStats', 1), 23);
+T = tcheck(T, '(o) SimStats of the truncated normal: no negative limit of the mean, P(W <= 0) = 0 in every parameter draw', ...
+    normcdf(-R.beta(2)/R.std(2)) > 0.01 && R.stats(3,1) > 0 && all(R.stats(:,12) == 0), ...
+    sprintf('beta %s, s.e. %s; mean %s, P(W <= 0) %s', mat2str(R.beta', 4), mat2str(R.std', 4), mat2str(R.stats(:,1)', 4), mat2str(R.stats(:,12)', 4)));
 end
 
 
