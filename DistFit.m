@@ -287,6 +287,10 @@ else
     bounds_tmp = INPUT.bounds;
     pSpike = [];
 end
+boundsSup_tmp = bounds_tmp; % observations that the support must contain (uniform, Johnson SB and SL): not the zeros of the spike
+if INPUT.Censor0
+    boundsSup_tmp = INPUT.bounds;
+end
 midpoint = mean(bounds_tmp,2);
 midpoint(~isfinite(midpoint)) = bounds_tmp(~isfinite(midpoint),2);
 midpoint(~isfinite(midpoint)) = bounds_tmp(~isfinite(midpoint),1);
@@ -357,7 +361,7 @@ if ~exist('b0','var') || isempty(b0)
             b0(3) = min(b0(3),10); % the midpoints of intervals have no tails (nu of 1e6), and from there, where the likelihood is flat in nu, the optimizer does not return
         case 5 % uniform
             % support strictly containing all finite bounds: on its boundary the optimizer cannot move
-            Fin_tmp = INPUT.bounds(isfinite(INPUT.bounds));
+            Fin_tmp = boundsSup_tmp(isfinite(boundsSup_tmp));
             Range_tmp = max(max(Fin_tmp) - min(Fin_tmp),1);
             b0 = [min(Fin_tmp)-0.05*Range_tmp, max(Fin_tmp)+0.05*Range_tmp]; % min, max
         case 6 % Johnson SU
@@ -405,12 +409,12 @@ if ~exist('b0','var') || isempty(b0)
             % pd = f_johnson_fit(midpoint);
             % b0 = pd.coef;
             % support (xi, xi+lambda) strictly containing all finite bounds
-            Fin_tmp = INPUT.bounds(isfinite(INPUT.bounds));
+            Fin_tmp = boundsSup_tmp(isfinite(boundsSup_tmp));
             Range_tmp = max(max(Fin_tmp) - min(Fin_tmp),1);
             b0 = [0,1,min(Fin_tmp)-0.05*Range_tmp,1.1*Range_tmp]; % gamma, delta, xi, lambda
         case 22 % Johnson SL
             % support (xi, Inf) strictly containing all finite bounds; lambda = 1 (not identified jointly with gamma)
-            Fin_tmp = INPUT.bounds(isfinite(INPUT.bounds));
+            Fin_tmp = boundsSup_tmp(isfinite(boundsSup_tmp));
             Range_tmp = max(max(Fin_tmp) - min(Fin_tmp),1);
             b0 = [1-2*log(Range_tmp),2,min(Fin_tmp)-0.05*Range_tmp,1]; % gamma, delta, xi, lambda
 %             b0 = [0.5,0.5,0,50];
@@ -587,6 +591,10 @@ LBc = INPUT.bounds(:,1);
 LBc(LBc == -Inf) = INPUT.bounds(LBc == -Inf,2);
 UBc = INPUT.bounds(:,2); % likewise, for an observation with upper bound Inf the support only has to end above the lower bound
 UBc(UBc == Inf) = INPUT.bounds(UBc == Inf,1);
+if INPUT.Spike && ~INPUT.Censor0 % an exact zero [0 0] comes from the spike only: the support need not contain it
+    LBc(Zero_tmp) = Inf; % constraints that can never bind are dropped below
+    UBc(Zero_tmp) = -Inf;
+end
 
 switch dist
     

@@ -282,6 +282,19 @@ R2 = dfit(struct('bounds', [w w]*1e4), 23);
 rel = max(abs(R2.std/1e4 ./ R1.std - 1));
 T = tcheck(T, '(l) truncated normal with a negative mu: s.e. proportional to the units of WTP (x 1e4)', R1.beta(1) < 0 && R1.HessEstFix == 3 && rel < 1e-3, ...
     sprintf('beta %s, s.e. %s, s.e. of x 1e4 divided by 1e4: %s', mat2str(R1.beta', 4), mat2str(R1.std', 4), mat2str(R2.std'/1e4, 4)));
+
+% (m) Spike = 1 with exact zeros [0 0]: they come from the spike only, so the support of the distribution need not contain 0. The
+%     likelihood then has two separate parts: a share of zeros and the distribution of the other values
+rng(513, 'twister');
+n = 800; z = rand(n,1) < 0.25; bin = sum(z)*log(mean(z)) + sum(~z)*log(1 - mean(z));
+w = {5, 20 + 60*rand(n,1), 'uniform on 20 to 80'; 21, 15 + 60./(1 + exp(-(randn(n,1) - 0.3)/1.2)), 'Johnson SB on 15 to 75'; 22, 15 + exp((randn(n,1) + 5)/1.8), 'Johnson SL from 15'};
+for i = 1:3
+    B = floor([w{i,2} w{i,2}]/5)*5 + [zeros(n,1) 5*ones(n,1)]; B(z,:) = 0;
+    R = dfit(struct('bounds', B, 'Spike', 1), w{i,1});
+    R0 = dfit(struct('bounds', B(~z,:)), w{i,1});
+    T = tcheck(T, ['(m) spike with exact zeros, ' w{i,3} ': LL = LL of the positive values + LL of the share of zeros'], abs(R.fval - R0.fval - bin) < 0.01, ...
+        sprintf('LL %.4f, separately %.4f; beta %s, positive values alone %s', R.fval, R0.fval + bin, mat2str(R.beta', 4), mat2str(R0.beta', 4)));
+end
 end
 
 
