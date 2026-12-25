@@ -397,7 +397,7 @@ if ~exist('b0','var') || isempty(b0)
             b0 = pd.ParameterValues; % k, sigma, theta
         case 18 % InverseGaussian
             pd = fitdist(midpoint(midpoint>0),'InverseGaussian','Options',OptimOptFit);
-            b0 = pd.ParameterValues; % k, sigma
+            b0 = pd.ParameterValues; % mu, lambda
         case 19 % Nakagami
             pd = fitdist(midpoint(midpoint>0),'Nakagami','Options',OptimOptFit);
             b0 = pd.ParameterValues; % mu, omega
@@ -1042,9 +1042,9 @@ switch dist
         R_out(3,1:5) = head;
         R_out(3,6:9) = head(2:5);
         R_out(3,10:13) = head(2:5);
-    case 18 % InverseGaussian % k, sigma
-        R_out(2,2) = {'k'};
-        R_out(2,6) = {'sigma'};
+    case 18 % InverseGaussian % mu, lambda
+        R_out(2,2) = {'mu'};
+        R_out(2,6) = {'lambda'};
         R_out(3,1:5) = head;
         R_out(3,6:9) = head(2:5);
     case 19 % Nakagami % mu, omega
@@ -1099,6 +1099,9 @@ switch dist
 end
 
 for i = 1:numDistParam
+    if INPUT.ExpB(i) % the estimate is the log of the parameter
+        R_out{2,2+(i-1)*4} = ['log(',R_out{2,2+(i-1)*4},')'];
+    end
     R_out(4,2+(i-1)*4:2+(i-1)*4+3) = [Results.beta(i),Results.stars(i),Results.std(i),Results.pv(i)];
 end
 

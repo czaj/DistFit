@@ -320,6 +320,12 @@ rng(516, 'twister');
 w = exprnd(25, 400, 1);
 R = dfit(struct('bounds', [w w], 'X', zeros(400,1)), 11);
 T = tcheck(T, '(p) model that is not identified: Results.HessEstFix = 1 (BHHH), not 0', R.HessEstFix == 1 && ~any(isfinite(R.std(3:4))), sprintf('HessEstFix %d, s.e. %s', R.HessEstFix, mat2str(R.std', 4)));
+
+% (q) names of the parameters in the results table
+R = dfit(struct('bounds', [w w]), 18);
+Re = dfit(struct('bounds', [w w], 'ExpB', [0 1]), 0);
+T = tcheck(T, '(q) results table: inverse Gaussian mu and lambda; log(sigma) for a parameter with ExpB = 1', isequal(R.R_out(2,[2 6]), {'mu','lambda'}) && isequal(Re.R_out(2,[2 6]), {'mu','log(sigma)'}), ...
+    strjoin([R.R_out(2,[2 6]) Re.R_out(2,[2 6])], ', '));
 end
 
 
