@@ -4,12 +4,13 @@
 
 fitting willingness-to-pay distributions to contingent valuation data in MATLAB.
 
-DistFit estimates a parametric distribution of willingness to pay (WTP) by maximum likelihood from interval-valued responses (payment card, single- or double-bounded dichotomous choice), exact responses (open-ended questions) or any mix of the two. 22 distributions are available; their parameters can depend on covariates, and the model can have a mass at zero WTP through zero inflation, censoring at zero, or both.
+DistFit estimates a parametric distribution of willingness to pay (WTP) by maximum likelihood from interval-valued responses (payment card, single- or double-bounded dichotomous choice), exact responses (open-ended questions) or any mix of the two. 23 distributions are available; their parameters can depend on covariates, and the model can have a mass at zero WTP through zero inflation, censoring at zero, or both.
 
 ## Requirements and installation
 
 - MATLAB with the Statistics and Machine Learning Toolbox and the Optimization Toolbox.
-- The folder of this repository and of the [czaj/Tools](https://github.com/czaj/Tools) repository on the MATLAB path, including `Tools/DERIVESTsuite` (`cprintf`, `rgb`, `pv`, `numdiff`, `outputf`, `CellColumnWidth`, `hessian`, `jacobianest`).
+- The folder of this repository and of the [czaj/Tools](https://github.com/czaj/Tools) repository on the MATLAB path, including `Tools/DERIVESTsuite` (`cprintf`, `rgb`, `pv`, `numdiff`, `outputf`, `CellColumnWidth`, `hessian`, `jacobianest`; `printOutputLinks` is used by `xlsResults` if it is there).
+- Excel is not needed. Everything runs in batch mode (`matlab -batch`): there are no prompts, dialogs or figures.
 
 ## Usage
 
@@ -19,9 +20,16 @@ Results = DistFit(INPUT, dist, b0)
 
 - `INPUT` – structure with the data and options (below); `INPUT.bounds` is required.
 - `dist` – distribution code (table below); default 0 (normal).
-- `b0` – optional starting values (full parameter vector, order below); by default they come from fitting the distribution to the interval midpoints.
+- `b0` – optional starting values (full parameter vector, order below); by default they come from fitting the distribution to the interval midpoints, and further runs from other starting values are made when the likelihood may have several maxima (see "Known limitations"). With `b0` there is one run, from `b0`.
 
-`demo.m` fits all distributions to the payment-card data in `data.mat`.
+`DistFit` prints the iterations of the optimizer and the results table and returns `Results`; it writes no file. `xlsResults` saves the table:
+
+```matlab
+Results = DistFit(INPUT, 11);                                          % lognormal
+Results.OutputFile = xlsResults('DistFitLognormal.xls', Results.R_out); % prints "Results saved to: <full path>"
+```
+
+`demo.m` fits 22 of the distributions to the payment-card data in `data.mat` (a few minutes), prints a table comparing them (LL, AIC, BIC) and saves each results table as `DistFit<distribution>.xls` in the current folder.
 
 ## Coding the responses: `INPUT.bounds`
 
@@ -94,7 +102,7 @@ With a discrete distribution and `Spike = 1` (zero-inflated Poisson or negative 
 
 If the model has a mass at zero but no observation includes zero (no `[0 0]` and no interval with l ≤ 0 < u), DistFit shows a warning: the zeros are probably coded in a way that excludes them.
 
-The spike index b_spike + X·b_spike_X is kept within ±8 for every observation (p between 6e-16 and 1 − 6e-16): beyond that its gradient vanishes and the optimizer could not return from p = 0. If the estimate sits at −8, the data do not call for a spike.
+The spike index b_spike + X·b_spike_X is kept within ±8 for every observation (p between 6e-16 and 1 − 6e-16): beyond that its gradient vanishes and the optimizer could not return from p = 0. If the estimate sits at −8, the data do not call for a spike. When the zeros are coded in an interval [0 u), the spike and the distribution can both explain them, and the likelihood can have two maxima; if the spike vanishes in the first run, DistFit makes a second one from another starting value of the spike and keeps the better solution (not when `b0` is given).
 
 ## Distributions
 
@@ -124,7 +132,9 @@ The spike index b_spike + X·b_spike_X is kept within ±8 for every observation 
 | 31 | Poisson | lambda | 0, 1, 2, … |
 | 32 | Negative binomial | R, P | 0, 1, 2, … |
 
-The parameterisations are those of MATLAB's `cdf`/`pdf`, except the Johnson family: z = gamma + delta·g((x − xi)/lambda) is standard normal, with g = asinh (SU), log (SL) and log(t/(1 − t)) (SB). In Johnson SL gamma and lambda are not separately identified, so lambda (and its covariates) is fixed at 1 unless `INPUT.BActive` says otherwise. The uniform and Johnson SB supports are constrained to contain all finite bounds (`[l Inf]` only requires the support to reach above l, `[-Inf u]` to start below u).
+The parameterisations are those of MATLAB's `cdf`/`pdf`, except the Johnson family: z = gamma + delta·g((x − xi)/lambda) is standard normal, with g = asinh (SU), log (SL) and log(t/(1 − t)) (SB). For the lognormal and the log-logistic, mu and sigma are the location and scale of log(WTP); mu is negative when the median of WTP is below 1 (it is not restricted to positive values). In Johnson SL gamma and lambda are not separately identified, so lambda (and its covariates) is fixed at 1 unless `INPUT.BActive` says otherwise. The uniform and Johnson SB supports are constrained to contain all finite bounds (`[l Inf]` only requires the support to reach above l, `[-Inf u]` to start below u); the same holds for the lower end of the Johnson SL support. With interval data this is a restriction: the support has to cover every interval that was observed, not only to overlap it.
+
+Scale and shape parameters are kept positive (and the support constraints imposed) for every observation, i.e. at every value of the covariates in the data. Each constraint is given to the optimizer once for each different row of `X` (once in a model without covariates). With the default options the optimizer works with −LL divided by the number of observations; the iterations and the results are shown for −LL and LL.
 
 ## Options (`INPUT` fields)
 
@@ -132,18 +142,18 @@ The parameterisations are those of MATLAB's `cdf`/`pdf`, except the Johnson fami
 |---|---|---|
 | `bounds` | – | n x 2 lower and upper bounds (above) |
 | `X` | none | n x K covariates; each distribution parameter (and the spike) is b + X·b_X; rows with missing values are dropped |
-| `NamesX` | 1..K | names of the covariates for the output |
+| `NamesX` | 1..K | names of the covariates for the output (cell array of character vectors or string array) |
 | `WT` | ones | observation weights (rescaled to mean 1) |
 | `Spike` | 0 | 0 none, 1 zero inflation, 2 censoring at 0 (= `Censor0 = 1`) |
 | `Censor0` | 0 | 1 censoring at 0 (`dist` 0–6) |
 | `BActive` | all 1 | 0/1 for each parameter: 0 keeps the parameter at its starting value (s.e. and p-value NaN, not counted in AIC/BIC) |
-| `ExpB` | all 0 | 0/1 for each parameter: 1 means the parameter enters as exp(b) (positivity without constraints) |
-| `HessEstFix` | 3 | covariance matrix: 3 inverse of the observed Hessian (numerical); 2 BHHH (outer product of gradients, DERIVEST Jacobian); 1 BHHH (finite-difference Jacobian); 0 approximation retained from `fmincon` |
+| `ExpB` | all 0 | 0/1 for each parameter (row or column): 1 means the parameter enters as exp(b) (positivity without constraints). `Results.beta` and its standard error are then b, on the log scale; automatic starting values are put on the log scale, starting values given in `b0` must be logs |
+| `HessEstFix` | 3 | covariance matrix: 3 inverse of the observed Hessian (numerical); 2 BHHH (outer product of gradients, DERIVEST Jacobian); 1 BHHH (finite-difference Jacobian); 0 quasi-Newton approximation retained from `fmincon`: it depends on the path of the optimizer and can be wrong by an order of magnitude, so it is not for reported standard errors |
 | `SimStats` | 0 | 1 simulates descriptive statistics of the fitted WTP distribution (below) |
 | `RealMin` | 1 | 1 floors probabilities at `eps` before taking logs; 0 no floor |
-| `Algorithm` | `'interior-point'` (`'sqp'` for Johnson SB/SL) | `fmincon` algorithm, or `'search'` for `fminsearch` (unconstrained) |
-| `MaxIter` | 1000 | maximum number of iterations (function evaluations: 10 x MaxIter) |
-| `OptimOpt` | – | `fmincon` options, replacing the defaults |
+| `Algorithm` | `'interior-point'` (`'sqp'` for Johnson SB/SL) | `fmincon` algorithm: `'interior-point'`, `'sqp'` or `'active-set'`; or `'search'` for `fminsearch` (unconstrained). `'trust-region-reflective'` is refused by `fmincon` for this problem (it needs a gradient and takes no inequality constraints). Other values give a warning and the default |
+| `MaxIter` | 1000 | maximum number of iterations (function evaluations: 10 x MaxIter); with `fmincon` it is not used when `OptimOpt` is given |
+| `OptimOpt` | – | `fmincon` options, replacing the defaults (also `MaxIter` and the tolerances) |
 
 If the observed Hessian is not positive definite, BHHH is used instead (with a warning); `Results.HessEstFix` records the method actually used.
 
@@ -154,24 +164,102 @@ The parameter vector is ordered: distribution parameters, the spike (if `Spike =
 - `beta`, `std`, `pv`, `stars` – estimates, standard errors, p-values (two-sided z test) and significance stars (*** p < 0.01, ** p < 0.05, * p < 0.10).
 - `fval` – log-likelihood; `AIC`, `AICc`, `BIC` – information criteria divided by n; `ModelDiagnostics` – [LL; AIC/n; BIC/n; n; k].
 - `hess`, `ihess`, `HessEstFix` – the matrix used for the covariance, its inverse and the method.
-- `b0`, `BActive`, `Spike`, `Censor0` – starting values and model settings; `flag`, `out` – optimizer exit flag and output (a warning is shown when the exit flag is ≤ 0).
+- `b0`, `BActive`, `Spike`, `Censor0`, `RealMin` – starting values and model settings (`SpikeCensored` equals `Censor0` and is kept for older scripts); `flag`, `out` – optimizer exit flag and output (a warning is shown when the exit flag is ≤ 0); with `fmincon` also its `lambda` and `grad`.
 - `R_out` – the results table as a cell array (for `xlsResults`).
-- `stats`, `stats_out` – with `SimStats = 1`: 1000 draws of the parameters from N(beta, ihess), each with 1000 draws of WTP (covariates at their weighted means; structural zeros with the spike probability of each draw; censoring at 0 if `Censor0 = 1`). Columns: mean, s.d., median, quantiles 0.025, 0.1, 0.25, 0.33, 0.66, 0.75, 0.9, 0.975, P(WTP ≤ 0); with `Spike = 1` the spike probability (column 13); with a mass at 0 P(WTP = 0) (last column). When the spike is weakly identified the draws of p are spread between 0 and 1 and their median can be far from the estimate. Rows: median over the parameter draws, their s.d. (s.e.), 2.5% and 97.5% quantiles.
+- `stats`, `stats_out` – with `SimStats = 1`: 1000 draws of the parameters from N(beta, ihess), each with 1000 draws of WTP (covariates at their weighted means; structural zeros with the spike probability of each draw; censoring at 0 if `Censor0 = 1`). Columns: mean, s.d., median, quantiles 0.025, 0.1, 0.25, 0.33, 0.66, 0.75, 0.9, 0.975, P(WTP ≤ 0); with `Spike = 1` the spike probability (column 13); with a mass at 0 P(WTP = 0) (last column). When the spike is weakly identified the draws of p are spread between 0 and 1 and their median can be far from the estimate. Rows: median over the parameter draws, their s.d. (s.e.), 2.5% and 97.5% quantiles. Parameter draws outside the parameter space (e.g. a negative scale) give no WTP and are left out of every statistic. The simulation uses MATLAB's global random number stream: call `rng` before `DistFit` for reproducible numbers.
+
+`DistFit` itself writes no file and has no field for one. `demo.m` stores the path returned by `xlsResults` in `Results.<distribution>.OutputFile`.
+
+## Saving the results: `xlsResults`
+
+```matlab
+file = xlsResults('DistFitNormal.xls', Results.R_out)
+```
+
+writes the table to an Excel file (`.xls` or `.xlsx`; a name without a folder is relative to the current folder, `.xls` is added to a name without an extension) and returns its full path. The last line it prints is
+
+    Results saved to: C:\full\path\DistFitNormal.xls
+
+(in the MATLAB desktop on Windows the path is a link that opens the file, if `printOutputLinks` of Tools is on the path). The file is written by MATLAB itself, so Excel is not needed and the function works in batch mode and on Linux and macOS. If the file exists, its first worksheet is cleared and written anew and other worksheets are kept. If the file cannot be written (the folder does not exist, the file is open in Excel) a warning `DistFit:xlsResults:WriteFailed` is given and `''` is returned. A third argument `UseExcel` (default: 1 in the MATLAB desktop on Windows, otherwise 0) sets the widths of columns A, C, G, K and a number format with four decimal places through Excel after writing; without it the numbers are stored with full precision and the columns have the width of their content.
 
 ## Known limitations
 
-- Johnson SU: the likelihood has ridges (the normal distribution is its limit) and the optimizer can stop far out on one, below the log-likelihood of the normal model; try other starting values (`b0`).
+- Limits of a distribution: the t location-scale tends to the normal for nu → ∞, Johnson SU to the normal or to Johnson SL (lognormal), the normal truncated at 0 to the exponential (mu → −∞), the negative binomial to the Poisson, the Rician to the Rayleigh (s → 0). When the data are best described by such a limit, the estimates move along a ridge towards it: very large (or zero) parameter values with large standard errors, sometimes the iteration limit (exit flag 0, with a warning). The limiting distribution is then the model to report.
+- `SimStats` draws the parameters from the normal approximation N(beta, ihess). With a weakly identified parameter (a standard error of the order of the estimate or larger, as on such a ridge or for a spike at −8) many draws are far from anything the data support, and the simulated statistics are meaningless.
+- `SimStats`: the row "s.e." and the confidence limits include the simulation noise of the 1000 WTP draws made for each parameter draw. For the mean they are about sqrt(1 + n/1000) times the standard error that follows from the covariance matrix of the estimates (1.7 times for n = 2000), more for the quantiles, and for heavy-tailed distributions (log-logistic with sigma near 1, generalized Pareto or generalized extreme value with k near 1) the "s.e." of the mean changes from run to run by an order of magnitude. The row "value" is accurate.
 - `SimStats` describes the distribution at the weighted means of the covariates, not the average of the respondents' distributions.
 - `MaxIter` also sets the maximum number of function evaluations (10 x MaxIter); with many parameters it may bind first (exit flag 0, with a warning).
-- `xlsResults` (used by `demo.m`) writes Excel files through Excel (COM) and sets a number format with a decimal comma.
+- Several local maxima: with `RealMin = 1` (default) an observation with a probability below `eps` contributes log(eps) and has no influence on the estimates, so a distribution that fits some observations badly (thin tails, skewed data) can accommodate them or give them up. If some observations are very unlikely at the solution (less than 1e-8 of the median probability or density), DistFit makes three more runs from other starting values and keeps the best solution; this finds the global maximum in most cases, not in all. Such a distribution still "converges": compare the log-likelihoods of several distributions. Johnson SU can have several maxima too: in 5 of 27 simulated data sets the log-likelihood was 0.2 to 2 below the best one found (in 3 with `INPUT.Algorithm = 'sqp'`), so compare a few starting values `b0`.
+- Uniform, Johnson SB and SL: the support must contain every observed interval (see "Distributions"); the standard errors of the support parameters are not those of a regular maximum likelihood problem.
+- With unequal weights BHHH standard errors (`HessEstFix = 1`, 2 or the automatic replacement of an observed Hessian that is not positive definite) are too small: the outer product contains the squared weights (0.97, 0.88 and 0.75 of the standard errors from the Hessian for weights with a coefficient of variation of 0.3, 0.6 and 1).
+- Weights are not validated: negative weights are used as they are, and a missing weight stops `fmincon` with an unclear error. `X` must not contain a constant column (the constant is always in the model).
 
 ## Tests
 
-`tests/run_tests.m` runs checks on simulated data: log-likelihood contributions against formulas written out by hand for every way of treating zeros, recovery of known parameters (lognormal hurdle, Kriström spike, Tobit, zero inflation with censoring, zero-inflated Poisson), invariance to the units of WTP, checks of the corrections listed below, and optionally a regression test against another copy of DistFit:
+`tests/run_tests.m` runs checks on simulated data: log-likelihood contributions against formulas written out by hand for every way of treating zeros, recovery of known parameters (lognormal hurdle, Kriström spike, Tobit, zero inflation with censoring, zero-inflated Poisson), invariance to the units of WTP, checks of the corrections listed below (`test_audit_fixes.m`, `test_audit_fixes2.m`), and optionally a regression test against another copy of DistFit:
 
 ```matlab
-run_tests('path\to\Tools', 'path\to\copy\of\master', 'tests_log.txt')
+[T, allpass] = run_tests('path\to\Tools', 'path\to\copy\of\master', 'tests_log.txt')
 ```
+
+The second and third arguments are optional; without a second copy the tests take about two minutes. In batch mode, from the DistFit folder:
+
+    matlab -batch "addpath('tests'); [~,ok] = run_tests('path\to\Tools'); exit(double(~ok))"
+
+## Changes of December 2026
+
+Found in an audit of the package in which every distribution was fitted to simulated data of the usual kinds (open-ended answers, payment card, single- and double-bounded dichotomous choice, with and without zeros and covariates) and compared with MATLAB's own `fitdist` / `mle`, with a likelihood written out independently, and with a second numerical Hessian. What this means for results you already have is in the next section.
+
+- **Standard errors.** The numerical derivatives (DERIVEST `hessian` and `jacobianest`) also evaluate the likelihood far from the estimates, where with `RealMin = 1` all contributions can sit at the floor log(eps). An exactly flat stretch on both sides of the estimate was taken for a zero derivative: the mixed second derivatives of that parameter were set to 0 and the default standard errors ignored its correlation with the other parameters. In the BHHH matrix of `HessEstFix = 2` many observations had zero scores. The derivatives are now taken from the likelihood without the floor, and the scores are checked against finite differences. The source of the defect in DERIVESTsuite is corrected in Tools as well; DistFit gives the right standard errors with the old and with the new version of Tools.
+- **Optimizer.** With a positive exit flag and no warning the optimizer could stop far from the maximum:
+  - Each constraint (sigma > 0 etc.) was given to `fmincon` once for every observation, and the interior-point barrier counted every copy. Each constraint is now passed once (with covariates: once for each different row of `X`, with a correspondingly smaller initial barrier parameter).
+  - The objective was the sum over all observations, so that the first steps were as long as the trust region of `fmincon` allows, whatever the scale of the parameters, and could end where the likelihood is flat. With the default options the objective is now −LL per observation; the iterations are still shown for −LL.
+  - Starting values: nu of the t location-scale is at most 10 (the midpoints of intervals have no tails), the support of the uniform starts strictly around the data, and the negative binomial has starting values when the midpoints are not overdispersed (DistFit stopped with "The parameter R must be a positive finite numeric scalar").
+  - Local maxima: the likelihood of a model with a spike, or of a distribution that fits some observations badly, can have several (see "Mass at zero" and "Known limitations"). DistFit now makes extra runs from other starting values when the spike vanishes and when some observations are very unlikely under the fitted distribution, and keeps the best solution.
+
+  In 558 simulated data sets with the right distribution (23 distributions, nine kinds of data, n = 300) the log-likelihood reached was more than 0.01 below the best one found in 75 before and in 7 now (5 of them Johnson SU, by 0.2 to 2); in 118 fits of distributions to data that they do not fit, in 25 before and in 1 now (by 0.0102). Where the maximum was reached before, the estimates do not change.
+- **Upper tail.** Interval probabilities in the upper tail were computed as F(u) − F(l) with both close to 1, which leaves steps of 1.1e-16: probabilities below 1e-10 were a staircase in the parameters and those below 1e-16 zero. The optimizer stalled on observations that a thin-tailed distribution fits badly (normal, Rayleigh, Rician on skewed data), at points that were not maxima. They are now computed from upper-tail probabilities, and exact counts from the pmf. Log-likelihoods of such fits change (demo data: Rayleigh −6229.2 → −6220.0, Rician −6253.5 → −6220.0); contributions above 1e-9 are unchanged.
+- **Log-logistic:** mu was constrained to be positive, so the median of WTP could not be below 1 and the fit depended on the units of WTP. The constraint is removed.
+- **`ExpB`** was ignored (with a warning) unless given as a row without `b0` or as a column with `b0`, and the automatic starting values were not put on the log scale (sigma = 30 started at exp(30), where the likelihood is flat, and the optimizer stopped there). Both corrected.
+- **Input:** `NamesX` as a string array, `MaxIter = []`, and bounds, `X` or weights of class single or integer stopped with an error; they are accepted now.
+- **Warnings:** "observations not consistent with the distribution type" was shown for generalized Pareto and Johnson SB with negative bounds and for zero counts with Poisson and negative binomial; no longer. Two warnings of MATLAB (`stats:gevfit:ConvergedToBoundary`, `stats:mlecov:NonPosDefHessian`) stayed switched off for the rest of the session; their state is now put back.
+- **`SimStats`:** parameter draws outside the parameter space were counted as draws without zeros in P(WTP ≤ 0) and P(WTP = 0).
+- **`xlsResults`** needed Excel (without it `demo.m` stopped after all estimations), and where Excel uses a decimal point its number format `0,0000` displayed every number wrongly (3.14 as "0,0003"). It now writes the file itself, returns the full path and prints `Results saved to: <path>`; the formatting through Excel is optional and uses the decimal separator of Excel. `demo.m` runs in batch mode.
+- `demo.m` prints a table comparing the distributions and is valid UTF-8; `help DistFit` describes the inputs and outputs; `AGENTS.md` has instructions for AI coding agents.
+
+## Results estimated with earlier versions
+
+**Standard errors.** All versions from 5 February 2017 (commit 72120b2, which introduced `RealMin` with the default 1) to 21 December 2026 (77009ff, release 1.1.0) are concerned, with the default options (`HessEstFix = 3`, `RealMin = 1`) and DERIVESTsuite from a version of Tools older than its correction in December 2026. A standard error is wrong if moving some parameter by 12.5 to 100 times its value, up and down, leaves every observation with a probability or density below `eps`, and this parameter is correlated with another one. The estimates and the log-likelihood are not affected. Reported divided by right standard errors in 646 simulated data sets (all distributions, coefficient of variation of WTP 0.2 to 1, n = 500 to 800, Rician 150):
+
+| Data | Distribution | Reported / right | With a covariate |
+|---|---|---|---|
+| any, also payment card and dichotomous choice | negative binomial with P above 0.074, i.e. the variance of WTP below 13.5 times its mean | 0.12 to 0.51 (R, P) | 0.05 to 0.6 |
+| exact values, or classes none of which is open (`[l Inf)`, `[-Inf u)`) | gamma with a shape above about 4 | 0.12 to 0.35 | 0.06 to 0.6 |
+| the same | Rician | 0.39 to 0.99 | 0.3 to 0.96 |
+| the same | Johnson SU, SL, SB, for some parameter values | 0.05 to 0.84 | 0.001 to 0.98; Johnson SU also with an open class |
+| the same | extreme value | 0.95 to 0.98 | 0.33 to 0.98 |
+| the same | normal, logistic, lognormal, log-logistic, Birnbaum–Saunders, Poisson | 1 | 0.33 to 0.37 for the constant and the slope if the covariate is not centred (here age, with a mean of 2.7 times its s.d.) |
+| any | generalized extreme value, t location-scale, Weibull, exponential, Rayleigh, generalized Pareto, inverse Gaussian, Nakagami, truncated normal | 1 | 1 |
+| payment card or dichotomous choice with at least one answer in an open interval | all, except the negative binomial and Johnson SU with covariates | 1 | 1 |
+
+The affected standard errors are too small, never too large. The smaller the dispersion of WTP relative to its mean, the more models are affected. The simulated statistics of `SimStats` (standard errors and limits of the mean and median WTP) use the same covariance matrix: in the same data the standard error of mean WTP was 1.3 to 1.4 times the right one for the gamma, negative binomial, Johnson SU and SL (the estimates of these models are correlated so that errors cancel in the mean), and 0.86 to 0.91 of it for the extreme value. `HessEstFix = 2` (BHHH), which was also used automatically when the Hessian was not positive definite (`WARNING: AVC is not positive semi-definite - trying a different Hessian approximation method`), was wrong in either direction, also with payment-card data, for all distributions except the normal, logistic, exponential, Rayleigh and generalized Pareto (from 0.01 to 30 times the right value). `HessEstFix = 1` and `RealMin = 0` were right.
+
+A stored result with the default options is affected if its Hessian has an element of exactly 0 between two estimated parameters:
+
+```matlab
+H = Results.hess; a = diag(H) ~= 0; H = H(a,a);        % fixed parameters have zero rows
+affected = any(H(triu(true(size(H)),1)) == 0)
+Results2 = DistFit(INPUT, dist, Results.beta);          % this version, started at the stored estimates
+```
+
+(An element can also be 0 for a reason, e.g. between the spike and the parameters of the distribution when the zeros are coded `[0 0]`; then the standard errors do not change.) In the simulated data this test found all 80 wrong results. If only the table was kept, estimate the model again when it falls under one of the first six rows.
+
+**Estimates and log-likelihoods.** Other defects did change estimates, in all versions since March 2016 (d4c1f78, constrained optimization): the optimizer stopped below the maximum with a positive exit flag and no warning (see "Optimizer" above). In simulated data this happened
+
+- when the distribution was the right one: for the t location-scale and Johnson SU with every kind of data; for the lognormal, Birnbaum–Saunders and generalized extreme value with single-bounded dichotomous choice (generalized extreme value also with double-bounded); now and then for the extreme value, negative binomial and gamma with single-bounded dichotomous choice, the uniform with a covariate and the truncated normal with a spike;
+- when the distribution did not fit the data (thin tails on skewed data): for the normal, extreme value, Rayleigh and Rician, where one of several local maxima was reported.
+
+On the data of `demo.m` the log-likelihood of the t location-scale is −5353.0 (before: −5970.9), of Johnson SU −4836.5 (−6109.7), of the inverse Gaussian −4840.3 (−5016.8), of the Rayleigh and the Rician −6220.0 (−6229.2 and −6253.5). Signs of such a result are parameters of 1e5 and more, standard errors that are 0 or NaN, and a log-likelihood lower than that of a similar distribution. The test is to estimate the model again without starting values: `Results2 = DistFit(INPUT, dist); Results2.fval > Results.fval + 0.01`. The log-logistic with a median of WTP below 1 and models with `ExpB` were wrong as described above; the truncated normal, and the uniform and Johnson SB with open intervals, were wrong before 21 December 2026 (next section).
 
 ## Changes in the zero-mass revision
 

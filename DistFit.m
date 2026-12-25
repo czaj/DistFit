@@ -1,4 +1,44 @@
 function Results = DistFit(INPUT,varargin)
+% DistFit fits a parametric distribution of willingness to pay (WTP) by maximum likelihood to interval
+% responses (payment card, dichotomous choice), exact responses (open-ended questions) or a mix of them.
+%
+%   Results = DistFit(INPUT)             normal distribution
+%   Results = DistFit(INPUT, dist)       distribution with the code dist
+%   Results = DistFit(INPUT, dist, b0)   with starting values b0 (full parameter vector): one run of the optimizer from them
+%
+% INPUT - structure with the data and the options (only bounds is required; [] means the default):
+%   bounds     n x 2 matrix [l u]: l < u is the interval [l, u) (l is paid, u is not), l == u an exact value;
+%              -Inf and Inf are allowed (open intervals); [0 0] is WTP = 0
+%   X          n x K covariates of every distribution parameter (and of the spike); rows with NaN are skipped
+%   NamesX     names of the covariates (cell array of character vectors, or string array)
+%   WT         n x 1 weights of the observations (rescaled to mean 1)
+%   Spike      1 - zero inflation: WTP = 0 with probability Phi(b_spike + X*b_spike_X); 2 - the same as
+%              Censor0 = 1 (default 0)
+%   Censor0    1 - censoring at 0: observed WTP = max(WTP*,0); dist 0-6 only (default 0)
+%   BActive    0/1 for every parameter: 0 keeps it at its starting value (default all 1; Johnson SL: lambda fixed)
+%   ExpB       0/1 for every parameter: 1 - the parameter enters the model as exp(b) (default all 0)
+%   HessEstFix covariance matrix of the estimates: 3 - inverse of the observed Hessian (default), 2 - BHHH with
+%              the Jacobian from jacobianest, 1 - BHHH with a finite-difference Jacobian, 0 - retained from fmincon
+%   SimStats   1 - simulate the mean, s.d., median and quantiles of the fitted distribution (default 0)
+%   RealMin    1 - probabilities floored at eps before taking logs (default), 0 - no floor
+%   Algorithm  'interior-point' (default; 'sqp' for Johnson SB and SL), 'sqp', 'active-set', or 'search' (fminsearch)
+%   MaxIter    maximum number of iterations (default 1000, with 10 x MaxIter function evaluations)
+%   OptimOpt   fmincon options, replacing the defaults
+%
+% dist - 0 normal (default), 1 logistic, 2 extreme value, 3 generalized extreme value, 4 t location-scale,
+%   5 uniform, 6 Johnson SU, 10 exponential, 11 lognormal, 12 log-logistic, 13 Weibull, 14 Rayleigh, 15 gamma,
+%   16 Birnbaum-Saunders, 17 generalized Pareto, 18 inverse Gaussian, 19 Nakagami, 20 Rician, 21 Johnson SB,
+%   22 Johnson SL, 23 normal truncated at 0, 31 Poisson, 32 negative binomial
+%
+% Results - structure with beta, std, pv, stars (estimates, standard errors, p-values, *** p < 0.01,
+%   ** p < 0.05, * p < 0.10), fval (log-likelihood), AIC, AICc, BIC (divided by n), ModelDiagnostics, hess,
+%   ihess, HessEstFix (the method actually used), flag and out (of fmincon or fminsearch), b0, BActive, Spike,
+%   Censor0, R_out (the results table as a cell array; xlsResults saves it) and, with SimStats = 1, stats and
+%   stats_out.
+%
+% The parameter vector is ordered: distribution parameters, spike, covariates of the first, ..., of the last
+% distribution parameter, covariates of the spike. README.md has the likelihood of each kind of observation, the
+% parameters of each distribution and examples; demo.m is a complete run.
 
 
 %% check no. of inputs
