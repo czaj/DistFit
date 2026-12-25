@@ -273,6 +273,15 @@ x = 1 + randi(6, 500, 1); % and of a covariate
 R1 = dfit(struct('bounds', B, 'X', x), 3);
 R2 = dfit(struct('bounds', B, 'X', x*1e4), 3);
 T = tcheck(T, '(k) LL does not depend on the units of a covariate (generalized extreme value, x and 10 000 x)', abs(R1.fval - R2.fval) < 0.01, sprintf('LL %.4f and %.4f', R1.fval, R2.fval));
+
+% (l) standard errors of a negative parameter that is large in absolute terms (truncated normal with mu < 0, amounts in thousands)
+rng(512, 'twister');
+w = -35 + 45*trandn(35/45*ones(1500,1), Inf(1500,1));
+R1 = dfit(struct('bounds', [w w]), 23);
+R2 = dfit(struct('bounds', [w w]*1e4), 23);
+rel = max(abs(R2.std/1e4 ./ R1.std - 1));
+T = tcheck(T, '(l) truncated normal with a negative mu: s.e. proportional to the units of WTP (x 1e4)', R1.beta(1) < 0 && R1.HessEstFix == 3 && rel < 1e-3, ...
+    sprintf('beta %s, s.e. %s, s.e. of x 1e4 divided by 1e4: %s', mat2str(R1.beta', 4), mat2str(R1.std', 4), mat2str(R2.std'/1e4, 4)));
 end
 
 

@@ -864,7 +864,11 @@ if INPUT.RealMin == 1
 end
 
 if INPUT.HessEstFix == 3
-    Results.hess = hessian(@(B) -sum(LLfunD(B)),Results.beta);
+    % hessian takes steps of up to 100 times a positive parameter, but of 2 units at most if it is negative (or close to 0): for
+    % an estimate of -40 000 with a standard error of 15 000 only rounding errors would be left. It therefore gets the absolute
+    % values of the parameters in the units used by the optimizer (UnitScale).
+    Scale_tmp = UnitScale.*(2*(Results.beta >= 0) - 1);
+    Results.hess = hessian(@(B) -sum(LLfunD(B.*Scale_tmp)),Results.beta./Scale_tmp)./(Scale_tmp*Scale_tmp');
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
     if err ~= 0
@@ -875,12 +879,12 @@ end
 
 if INPUT.HessEstFix == 2
 %     Results.jacobian2 = jacobianest(@(B) LL_DistFit(INPUT.bounds,INPUT.X,INPUT.WT,dist,INPUT.Spike,B),Results.beta);
-    jacobian = jacobianest(LLfunD,Results.beta);
+    jacobian = bsxfun(@rdivide,jacobianest(@(B) LLfunD(B.*UnitScale),Results.beta./UnitScale),UnitScale');
     % A contribution can be flat far from the estimates without any floor: with a spike an interval that includes 0 gives
     % log(p + (1-p)*P(interval)), and P(interval) vanishes on both sides. jacobianest can then return a score of (nearly) 0.
     % All scores are compared with finite differences (step relative to the parameter) and taken from them where the two
     % differ by more than 0.1% of the root mean square score of the parameter.
-    Scale_tmp = max(abs(Results.beta),0.01);
+    Scale_tmp = max(abs(Results.beta),0.01*UnitScale);
     jacobian_tmp = numdiff(@(z) LLfunD(Results.beta + Scale_tmp.*(z - 1)),LLfunD(Results.beta),ones(size(Results.beta)),true);
     jacobian_tmp = bsxfun(@rdivide,jacobian_tmp,Scale_tmp');
     Diff_tmp = bsxfun(@gt,abs(jacobian - jacobian_tmp),1e-3*sqrt(mean(jacobian_tmp.^2,1)));
@@ -896,7 +900,7 @@ end
 
 if INPUT.HessEstFix == 1
     f = LLfun(Results.beta);
-    jacobian = numdiff(LLfun,f,Results.beta,isequal(INPUT.OptimOpt.FinDiffType,'central'));
+    jacobian = bsxfun(@rdivide,numdiff(@(B) LLfun(B.*UnitScale),f,Results.beta./UnitScale,isequal(INPUT.OptimOpt.FinDiffType,'central')),UnitScale');
     Results.hess = jacobian'*jacobian;
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
