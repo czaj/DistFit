@@ -19,7 +19,8 @@ function Results = DistFit(INPUT,varargin)
 %   ExpB       0/1 for every parameter: 1 - the parameter enters the model as exp(b) (default all 0)
 %   HessEstFix covariance matrix of the estimates: 3 - inverse of the observed Hessian (default), 2 - BHHH with
 %              the Jacobian from jacobianest, 1 - BHHH with a finite-difference Jacobian, 0 - retained from fmincon
-%   SimStats   1 - simulate the mean, s.d., median and quantiles of the fitted distribution (default 0)
+%   SimStats   1 - mean, s.d., median and quantiles of the fitted distribution of WTP, with standard errors and limits from 1000 draws
+%              of the parameters (default 0; SimStats_DistFit.m has the definitions, also for a mean that is infinite in some draws)
 %   RealMin    1 - probabilities floored at eps before taking logs (default), 0 - no floor
 %   Algorithm  'interior-point' (default; 'sqp' for Johnson SB and SL), 'sqp', 'active-set', or 'search' (fminsearch)
 %   MaxIter    maximum number of iterations (default 1000, with 10 x MaxIter function evaluations)
@@ -1275,12 +1276,12 @@ if INPUT.SimStats
     else
 
         sim1 = 1e3; % parameter draws
-        sim2 = 1e3; % WTP draws for each parameter draw
 
         Bi = mvnrnd(Results.beta,Results.ihess,sim1)'; % draw parameter distributions taking uncertainty (standard errors) into account
         Bi(INPUT.ExpB(:),:) = exp(Bi(INPUT.ExpB(:),:)); % as in LL_DistFit: exp() of the parameters with ExpB = 1
 
         bDist = Bi(1:numDistParam,:); % numDistParam x sim1
+        pSpike = zeros(1,sim1);
 
         if INPUT.Spike
             if numX > 0 % Spike and X
@@ -1307,167 +1308,8 @@ if INPUT.SimStats
             end
         end
 
-        Bmtx(sim1,sim2) = 0;
-        switch dist
-            case 0 % normal
-                for i = 1:sim1
-                    Bmtx(i,:) = random('normal',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 1 % logistic % mu, sigma
-                for i = 1:sim1
-                    Bmtx(i,:) = random('logistic',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 2 % Extreme Value % mu sigma
-                for i = 1:sim1
-                    Bmtx(i,:) = random('Extreme Value',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 3 % Generalized Extreme Value % k, sigma, mu
-                for i = 1:sim1
-                    Bmtx(i,:) = random('Generalized Extreme Value',bDist(1,i),bDist(2,i),bDist(3,i),[1,sim2]);
-                end
-            case 4 % tLocationScale % mu, sigma, nu
-                for i = 1:sim1
-                    Bmtx(i,:) = random('tlocationscale',bDist(1,i),bDist(2,i),bDist(3,i),[1,sim2]);
-                end
-            case 5 % uniform
-                for i = 1:sim1
-                    Bmtx(i,:) = random('unif',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 6 % Johnson SU % gamma, delta, mi, sigma                
-                for i = 1:sim1                    
-                    if any(bDist([2,4],i) <= 0) % gamma, delta>0, xi, sigma>0
-                        Bmtx(i,:) = NaN;
-                    else                        
-                        Bmtx(i,:) = JohnsonRND('SU',bDist(1,i),bDist(2,i),bDist(3,i),bDist(4,i),[1,sim2]);
-                    end
-                end
-            case 10 % exponential % mu
-                for i = 1:sim1
-                    Bmtx(i,:) = random('exp',bDist(1,i),[1,sim2]);
-                end
-            case 11 % lognormal % mu, sigma
-                for i = 1:sim1
-                    Bmtx(i,:) = random('logn',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 12 % loglogistic % mu, sigma
-                for i = 1:sim1
-                    Bmtx(i,:) = random('loglogistic',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 13 % Weibull % A, B
-                for i = 1:sim1
-                    Bmtx(i,:) = random('wbl',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 14 % Rayleigh % B
-                for i = 1:sim1
-                    Bmtx(i,:) = random('rayl',bDist(1,i),[1,sim2]);
-                end
-            case 15 % Gamma % a, b
-                for i = 1:sim1
-                    Bmtx(i,:) = random('gam',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 16 % BirnbaumSaunders % beta, gamma
-                for i = 1:sim1
-                    Bmtx(i,:) = random('birnbaumsaunders',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 17 % Generalized Pareto % k, sigma, theta
-                for i = 1:sim1
-                    Bmtx(i,:) = random('gp',bDist(1,i),bDist(2,i),bDist(3,i),[1,sim2]);
-                end
-            case 18 % InverseGaussian % k, sigma
-                for i = 1:sim1
-                    Bmtx(i,:) = random('inversegaussian',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 19 % Nakagami % mu, omega
-                for i = 1:sim1
-                    Bmtx(i,:) = random('nakagami',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 20 % Rician % s, sigma
-                for i = 1:sim1
-                    Bmtx(i,:) = random('rician',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-            case 21 % Johnson SB % gamma, delta, mi, sigma
-               for i = 1:sim1
-                    if any(bDist([2,4],i) <= 0) % gamma, delta>0, xi, sigma>0
-                        Bmtx(i,:) = NaN;
-                    else                        
-                        Bmtx(i,:) = JohnsonRND('SB',bDist(1,i),bDist(2,i),bDist(3,i),bDist(4,i),[1,sim2]);
-                    end
-                end
-            case 22 % Johnson SL % gamma, delta, mi, sigma
-                for i = 1:sim1
-                    if any(bDist([2,4],i) <= 0) % gamma, delta>0, xi, sigma>0
-                        Bmtx(i,:) = NaN;
-                    else                        
-                        Bmtx(i,:) = JohnsonRND('SL',bDist(1,i),bDist(2,i),bDist(3,i),bDist(4,i),[1,sim2]);
-                    end
-                end
-            case 23 % truncated normal
-                for i = 1:sim1
-%                     pd = makedist('Normal',bDist(1,i),bDist(2,i));
-%                     pd = truncate(pd,0,+Inf)
-%                     Bmtx(i,:) = random('normal',bDist(1,i),bDist(2,i),[1,sim2]);
-                    % normal(mu, sigma) truncated to [0, Inf): mu + sigma*Z, Z standard normal truncated to [-mu/sigma, Inf)
-                    if bDist(2,i) <= 0 % sigma>0
-                        Bmtx(i,:) = NaN;
-                    else
-                        Bmtx(i,:) = (trandn(-bDist(1,i)./bDist(2,i).*ones(sim2,1),Inf(sim2,1)).*bDist(2,i)+bDist(1,i))';
-                    end
-                end                
-            case 31 % Poisson % lambda
-                for i = 1:sim1
-                    Bmtx(i,:) = random('Poisson',bDist(1,i),[1,sim2]);
-                end
-            case 32 % negative binomial % R, P
-                for i = 1:sim1
-                    Bmtx(i,:) = random('nbin',bDist(1,i),bDist(2,i),[1,sim2]);
-                end
-        end
-        
-        if INPUT.Spike % structural zeros: for parameter draw i each WTP draw is 0 with probability pSpike(i)
-            tSpike = random('unif',0,1,[sim1,sim2]) < repmat(pSpike(:),[1,sim2]);
-            Bmtx(~isnan(Bmtx) & tSpike) = 0;
-        end
-
-        if INPUT.Censor0 % observed WTP = max(WTP*,0)
-            Bmtx(Bmtx<0) = 0;
-        end
-% %         stats1 = [nanmean(Bmtx(:)) nanstd(Bmtx(:)) nanmedian(Bmtx(:)) quantile((Bmtx(:)),0.025) quantile((Bmtx(:)),0.975)];
-        % stats1 = nanmedian([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],1);
-        % stats2 = nanstd([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],[],1);
-        % stats31 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.025,1);
-        % stats32 = quantile([nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)],0.975,1);
-
-        % statistics of the simulated (observed) WTP for each parameter draw (rows of Bmtx); reported: median over the
-        % parameter draws (value), their standard deviation (s.e.) and 2.5% and 97.5% quantiles (95% c.i.)
-        StatsDraws = [nanmean(Bmtx,2), nanstd(Bmtx,[],2), nanmedian(Bmtx,2), quantile(Bmtx,0.025,2), quantile(Bmtx,0.1,2), quantile(Bmtx,0.25,2),quantile(Bmtx,0.33,2),quantile(Bmtx,0.66,2),quantile(Bmtx,0.75,2),quantile(Bmtx,0.9,2),quantile(Bmtx,0.975,2),nanmean(Bmtx<=0,2)];
-        NoWTP_tmp = all(isnan(Bmtx),2); % parameter draws outside the parameter space give no WTP: left out of the probabilities too (NaN <= 0 is false, so they counted as draws without any WTP <= 0)
-        StatsDraws(NoWTP_tmp,end) = NaN;
-        stats_out(1,2:7+6) = {'mean','s.d.','median','q0.025','q0.1','q0.25','q0.33','q0.66','q0.75','q0.9','q0.975','p(W <= 0)'};
-        stats = [nanmedian(StatsDraws,1); nanstd(StatsDraws,[],1); quantile(StatsDraws,0.025,1); quantile(StatsDraws,0.975,1)];
-        % the mean of a distribution with a heavy right tail depends on rare large values that most samples of sim2 draws do not
-        % contain, so the median of the sample means is too low (log-logistic with sigma = 0.8: by 20%); the value reported is
-        % the median of the exact means
-        MeanDraws = NaN(sim1,1);
-        for i = 1:sim1
-            MeanDraws(i) = MeanWTP(dist,bDist(:,i),INPUT.Censor0);
-        end
-        if INPUT.Spike
-            MeanDraws = (1-pSpike(:)).*MeanDraws;
-        end
-        stats(1,1) = nanmedian(MeanDraws);
-        if INPUT.Spike % probability of the spike (structural zero), column 13 as before
-            stats = [stats, [median(pSpike); std(pSpike); quantile(pSpike,0.025); quantile(pSpike,0.975)]]; %#ok<AGROW> % median, as the other columns
-            stats_out(1,end+1) = {'p.spike'};
-        end
-        if INPUT.Spike || INPUT.Censor0 % model with a mass at 0: probability of WTP = 0 (last column)
-            P0Draws = nanmean(Bmtx==0,2);
-            P0Draws(NoWTP_tmp) = NaN;
-            stats = [stats, [nanmedian(P0Draws); nanstd(P0Draws); quantile(P0Draws,0.025); quantile(P0Draws,0.975)]]; %#ok<AGROW>
-            stats_out(1,end+1) = {'p(W = 0)'};
-        end
-        
-        stats_out(2:5,1) = {'value','s.e.','lower 95% c.i.','upper 95% c.i.'};
-        stats_out(2:5,2:size(stats,2)+1) = num2cell(stats);
+        % statistics of the distribution of observed WTP for each parameter draw, summarized over the draws (no random values of WTP)
+        [stats,stats_out] = SimStats_DistFit(dist,bDist,pSpike,INPUT.Spike,INPUT.Censor0);
         
         Results.stats = stats;
         Results.stats_out = stats_out;       
@@ -1546,94 +1388,6 @@ function f = LLNoFloor(b,LLfun0,LLhat,AtFloor)
 % floor (or at the cap of a probability at 1) at the estimates keep the value they have there
 f = LLfun0(b);
 f(AtFloor) = LLhat(AtFloor);
-
-
-
-function m = MeanWTP(dist,b,Censor0)
-% mean of WTP for the distribution parameters b, with Censor0 = 1 of max(WTP*,0); Inf if it is infinite (t location-scale with
-% nu <= 1: if it does not exist), NaN for parameters outside the parameter space
-m = NaN;
-if ~Censor0
-    switch dist
-        case {0,1} % Normal, Logistic
-            if b(2) > 0, m = b(1); end
-        case 2 % Extreme Value
-            m = evstat(b(1),b(2));
-        case 3 % Generalized Extreme Value
-            m = gevstat(b(1),b(2),b(3));
-        case 4 % tLocationScale
-            if b(2) > 0 && b(3) > 1, m = b(1); elseif b(2) > 0 && b(3) > 0, m = Inf; end
-        case 5 % Uniform
-            m = unifstat(b(1),b(2));
-        case 6 % Johnson SU
-            if b(2) > 0 && b(4) > 0, m = b(3) - b(4)*exp(1/(2*b(2)^2))*sinh(b(1)/b(2)); end
-        case 10 % Exponential
-            m = expstat(b(1));
-        case 11 % Lognormal
-            m = lognstat(b(1),b(2));
-        case 12 % Loglogistic
-            if b(2) >= 1, m = Inf; elseif b(2) > 0, m = exp(b(1))*pi*b(2)/sin(pi*b(2)); end
-        case 13 % Weibull
-            m = wblstat(b(1),b(2));
-        case 14 % Rayleigh
-            m = raylstat(b(1));
-        case 15 % Gamma
-            m = gamstat(b(1),b(2));
-        case 16 % BirnbaumSaunders
-            if b(1) > 0 && b(2) > 0, m = b(1)*(1 + b(2)^2/2); end
-        case 17 % Generalized Pareto
-            m = gpstat(b(1),b(2),b(3));
-        case 18 % InverseGaussian
-            if b(1) > 0 && b(2) > 0, m = b(1); end
-        case 19 % Nakagami
-            if b(1) > 0 && b(2) > 0, m = exp(gammaln(b(1)+0.5) - gammaln(b(1)))*sqrt(b(2)/b(1)); end
-        case 20 % Rician
-            if b(1) >= 0 && b(2) > 0, x = b(1)^2/(4*b(2)^2); m = b(2)*sqrt(pi/2)*((1+2*x)*besseli(0,x,1) + 2*x*besseli(1,x,1)); end
-        case 21 % Johnson SB
-            if b(2) > 0 && b(4) > 0, m = b(3) + b(4)*integral(@(z) normpdf(z)./(1 + exp(-(z - b(1))/b(2))),-Inf,Inf); end
-        case 22 % Johnson SL
-            if b(2) > 0 && b(4) > 0, m = b(3) + b(4)*exp(1/(2*b(2)^2) - b(1)/b(2)); end
-        case 23 % Truncated normal
-            if b(2) > 0, m = b(1) + b(2)*sqrt(2/pi)/erfcx(-b(1)/b(2)/sqrt(2)); end
-        case 31 % Poisson
-            if b(1) > 0, m = b(1); end
-        case 32 % Negative Binomial
-            m = nbinstat(b(1),b(2));
-    end
-else % E[max(WTP*,0)]
-    switch dist
-        case 0
-            if b(2) > 0, z = b(1)/b(2); m = b(1)*normcdf(z) + b(2)*normpdf(z); end
-        case 1
-            if b(2) > 0, z = b(1)/b(2); m = b(2)*(max(z,0) + log1p(exp(-abs(z)))); end
-        case 2
-            if b(2) > 0, m = b(2)*expint(exp(-b(1)/b(2))); end
-        case 3 % t = -log(F(WTP*)) is exponential with mean 1; WTP* > 0 for t < t0
-            k = b(1); s = b(2); mu = b(3);
-            if s > 0 && abs(k) < 1e-7
-                t0 = exp(mu/s); m = mu*(1-exp(-t0)) + s*(-psi(1) + expint(t0));
-                if t0 < 700, m = m + mu*exp(-t0); end % exp(-t0)*log(t0)
-            elseif s > 0
-                if 1 - k*mu/s > 0, t0 = (1 - k*mu/s)^(-1/k); elseif k > 0, t0 = Inf; else, t0 = 0; end
-                if t0 == 0, m = 0; elseif k >= 1, m = Inf; else, m = (mu - s/k)*(1-exp(-t0)) + s/k*gamma(1-k)*gammainc(t0,1-k); end
-            end
-        case 4
-            if b(2) > 0 && b(3) > 1e7
-                m = MeanWTP(0,b(1:2),true); % normal
-            elseif b(2) > 0 && b(3) > 1
-                a = -b(1)/b(2); m = b(1)*tcdf(-a,b(3)) + b(2)*tpdf(a,b(3))*(b(3) + a^2)/(b(3) - 1);
-            elseif b(2) > 0 && b(3) > 0
-                m = Inf;
-            end
-        case 5
-            if b(2) > b(1), m = (max(b(2),0)^2 - max(b(1),0)^2)/(2*(b(2) - b(1))); end
-        case 6
-            if b(2) > 0 && b(4) > 0
-                z = b(1) + b(2)*asinh(-b(3)/b(4)); % WTP* > 0 above this value of the standard normal
-                m = b(3)*normcdf(-z) + b(4)/2*(exp(1/(2*b(2)^2) - b(1)/b(2))*normcdf(1/b(2) - z) - exp(1/(2*b(2)^2) + b(1)/b(2))*normcdf(-1/b(2) - z));
-            end
-    end
-end
 
 
 

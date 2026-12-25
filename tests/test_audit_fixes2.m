@@ -355,6 +355,74 @@ p(up) = nbincdf(B(up,1) - 1, bNB(1), bNB(2), 'upper') - nbincdf(B(up,2) - 1, bNB
 t0 = tic; f = LL_DistFit(B, zeros(2000,0), ones(2000,1), 32, false, 0, false(2,1), bNB, false); t0 = toc(t0);
 T = tcheck(T, '(t) negative binomial with large bounds: probabilities as from nbincdf, evaluated in less than a second', max(abs(exp(f)./p - 1)) < 1e-9 && t0 < 1, ...
     sprintf('largest relative difference %.1e, time %.3f s', max(abs(exp(f)./p - 1)), t0));
+
+% (u) SimStats: standard errors of the mean, the median and the 90% quantile of WTP as from the delta method, with and without a covariate
+%     and a spike. When the statistics were computed from 1000 random values of WTP for each parameter draw, their noise made the standard
+%     error of the mean sqrt(1 + n/1000) = 1.7 times too large in these data
+rng(530, 'twister');
+n = 2000; x = rand(n,1); z = rand(n,1) < 0.2; u = rand(n,1);
+D = {11, 'lognormal', logninv(u, 2.5 + 0.6*x, 0.8), @(b) exp(b(1) + b(2)^2/2), @(b,q) exp(b(1) + b(2)*norminv(q));
+    13, 'Weibull', wblinv(u, 20 + 15*x, 1.3), @(b) b(1)*gamma(1 + 1/b(2)), @(b,q) b(1)*(-log(1-q))^(1/b(2));
+    3, 'generalized extreme value', gevinv(u, 0.15, 8, 30 + 10*x), @(b) b(3) + b(2)*(gamma(1-b(1)) - 1)/b(1), @(b,q) b(3) + b(2)*((-log(q))^(-b(1)) - 1)/b(1)};
+for i = 1:3
+    r = zeros(4,3); v = r; k = 2 + (D{i,1} == 3);
+    for j = 1:4
+        cov = any(j == [2 4]); sp = j > 2; w = D{i,3}; I = struct('SimStats', 1);
+        if sp, w(z) = 0; I.Spike = 1; end
+        if cov, I.X = x; end
+        I.bounds = payment_card(w, cuts, 'exact');
+        rng(531, 'twister'); R = dfit(I, D{i,1});
+        bd = @(b) b(1:k) + cov*mean(x)*b(end-(k+sp)+(1:k)); % parameters of the distribution and the spike probability at the mean of x
+        ps = @(b) sp*normcdf(b(k+sp) + cov*mean(x)*b(end));
+        g = @(b) [(1-ps(b))*D{i,4}(bd(b)), D{i,5}(bd(b), (0.5-ps(b))/(1-ps(b))), D{i,5}(bd(b), (0.9-ps(b))/(1-ps(b)))];
+        m = numel(R.beta); G = zeros(m,3);
+        for a = 1:m, h = zeros(m,1); h(a) = 1e-3*R.std(a); G(a,:) = (g(R.beta+h) - g(R.beta-h))/(2*h(a)); end
+        se = sqrt(diag(G'*R.ihess*G))';
+        r(j,:) = R.stats(2,[1 3 10])./se; v(j,:) = (R.stats(1,[1 3 10]) - g(R.beta))./se;
+    end
+    T = tcheck(T, ['(u) SimStats, ' D{i,2} ': s.e. of the mean, median and 90% quantile = delta method (no covariate, covariate, spike, both)'], ...
+        all(abs(r(:) - 1) < 0.12) && all(abs(v(:)) < 0.25), sprintf('s.e./delta method: %s', mat2str(r, 3)));
+end
+
+% (v) SimStats_DistFit: mean, s.d., quantiles, P(W <= 0) and P(W = 0) of every distribution against the probabilities in LL_DistFit, without
+%     and with a spike and censoring at 0; mean and s.d. as integrals of P(W > x) and P(W < x)
+P = {0, [20 15]; 1, [5 10]; 2, [10 12]; 3, [0.2 10 5]; 4, [10 12 6]; 5, [-10 60]; 6, [-1 1.8 5 10]; 10, 20; 11, [3 0.8]; 12, [3 0.2]; 13, [20 1.5]; 14, 20; 15, [2 10]; 16, [20 1]; 17, [0.2 20 1]; ...
+    18, [20 30]; 19, [1 400]; 20, [15 12]; 21, [0.3 1.2 -5 60]; 22, [-1 1.8 -4 12]; 23, [10 20]; 31, 3; 32, [2 0.1]};
+t = (-30:0.01:14)'; N = numel(t); q = [0.5 0.025 0.1 0.25 0.33 0.66 0.75 0.9 0.975]'; worst = zeros(size(P,1),1);
+for i = 1:size(P,1)
+    d = P{i,1};
+    for c0 = 0:(d <= 6)
+        for p = [0 0.3]
+            [S, ~, D1] = SimStats_DistFit(d, repmat(P{i,2}',1,2), [p p], p > 0, c0 == 1);
+            b = [P{i,2}, norminv(p)*ones(1,p > 0)]; ob = @(l,u) exp(LL_DistFit([l u], zeros(numel(l),0), ones(numel(l),1), d, p > 0, 0, false(numel(b),1), b, c0 == 1));
+            if d < 31
+                y = exp(t); Up = ob(y, Inf(N,1)); Lo = zeros(N,1); if ~c0, Lo = ob(-Inf(N,1), -y); end
+                m = 0.01*sum(y.*(Up - Lo)); s = sqrt(0.01*sum(2*y.^2.*(Up + Lo)) - m^2);
+                Q = D1(1,3:11)'; e = max(abs(ob(-Inf(9,1), Q) - q).*(Q ~= 0)); % (0 if the quantile falls on the mass at 0)
+                Le0 = 1 - ob(realmin, Inf); if any(Q == 0), e = max([e; q(Q == 0) - Le0]); end
+            else
+                y = (1:3000)'; Up = ob(y, Inf(3000,1)); m = sum(Up); s = sqrt(sum((2*y-1).*Up) - m^2);
+                Q = D1(1,3:11)'; e = max([0; q - ob(-Inf(9,1), Q+1); (ob(-Inf(9,1), Q) - q).*(Q > 0)]); Le0 = 1 - ob(1, Inf);
+            end
+            worst(i) = max([worst(i), abs(D1(1,1:2)./[m s] - 1), e, abs(D1(1,12) - Le0)]);
+            if p > 0 || c0, worst(i) = max(worst(i), abs(S(1,end) - ob(0, 0))); end
+        end
+    end
+end
+T = tcheck(T, '(v) SimStats: statistics of all distributions agree with the probabilities in LL_DistFit (no mass at 0, spike, censoring, both)', all(worst < 1e-3), ...
+    sprintf('largest difference %.1e (distribution %d)', max(worst), P{find(worst == max(worst), 1), 1}));
+
+% (w) SimStats: a mean that is infinite in a part of the parameter draws (generalized Pareto, k >= 1) counts as infinitely large: it is neither
+%     dropped nor replaced, and the numbers reported do not depend on how large the largest means are
+z = norminv(((1:1000) - 0.5)/1000); share = [0.01 0.05 0.3 0.7]; S = zeros(4,4); ok = true;
+for i = 1:4
+    k = 1 + 0.1*(z - norminv(1 - share(i))); m = 20./(1 - k); m(k >= 1) = Inf;
+    S(:,i) = subsref(SimStats_DistFit(17, [k; 20*ones(1,1000); zeros(1,1000)], zeros(1,1000), false, false), struct('type', '()', 'subs', {{':', 1}}));
+    e = [median(m); (quantile(m,normcdf(1)) - quantile(m,normcdf(-1)))/2; quantile(m,0.025); quantile(m,0.975)]; f = isfinite(S(:,i));
+    ok = ok && all(abs(S(f,i)./e(f) - 1) < 1e-9);
+end
+T = tcheck(T, '(w) SimStats: mean infinite in 1, 5, 30 and 70% of the parameter draws: upper limit Inf from 2.5%, s.e. Inf from 16%, value Inf from 50%', ...
+    ok && isequal(isinf(S), logical([0 0 0 1; 0 0 1 1; 0 0 0 0; 0 1 1 1])), sprintf('value, s.e., limits (columns: shares) %s', mat2str(S, 4)));
 end
 
 
