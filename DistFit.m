@@ -256,6 +256,7 @@ if ~exist('b0','var') || isempty(b0)
     OptimOptFit = statset('gevfit');
     OptimOptFit.MaxFunEvals = 1e6;
     OptimOptFit.MaxIter = 1e3;
+    warnState = warning; restoreWarn = onCleanup(@() warning(warnState)); %#ok<NASGU> % the state of the warnings is put back when the function ends
     warning('off','stats:gevfit:ConvergedToBoundary')
     warning('off','stats:mlecov:NonPosDefHessian')
     % OptimOptFit.Display = 'iter';

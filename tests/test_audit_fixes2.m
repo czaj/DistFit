@@ -249,6 +249,14 @@ rng(99, 'twister');
 R = dfit(struct('bounds', [w w], 'Spike', 1, 'SimStats', 1), 20); % Rician fitted to Rayleigh data: s is near its bound 0 with a huge s.e., so about half of its draws are negative
 T = tcheck(T, '(i) SimStats: P(W = 0) agrees with the spike probability when half of the parameter draws give no WTP (Rician, s not identified)', ...
     abs(R.stats(1,end) - R.stats(1,13)) < 0.02 && R.stats(2,end) < 0.05, sprintf('P(W = 0) %.4f (s.e. %.4f), p.spike %.4f (s.e. %.4f)', R.stats(1,end), R.stats(2,end), R.stats(1,13), R.stats(2,13)));
+
+% (j) the warnings that DistFit switches off while it computes starting values are on again afterwards
+ids = {'stats:gevfit:ConvergedToBoundary', 'stats:mlecov:NonPosDefHessian'};
+s0 = warning; warning('on', ids{1}); warning('on', ids{2});
+dfit(struct('bounds', B), 0);
+s1 = warning('query', ids{1}); s2 = warning('query', ids{2});
+warning(s0);
+T = tcheck(T, '(j) the state of MATLAB''s warnings is the same after DistFit as before', strcmp(s1.state, 'on') && strcmp(s2.state, 'on'), sprintf('%s: %s, %s: %s', ids{1}, s1.state, ids{2}, s2.state));
 end
 
 
