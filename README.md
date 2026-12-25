@@ -229,7 +229,7 @@ Found in an audit of the package in which every distribution was fitted to simul
 
 ## Results estimated with earlier versions
 
-**Standard errors.** All versions from 5 February 2017 (commit 72120b2, which introduced `RealMin` with the default 1) to 21 December 2026 (77009ff, release 1.1.0) are concerned, with the default options (`HessEstFix = 3`, `RealMin = 1`) and DERIVESTsuite from a version of Tools older than its correction in December 2026. A standard error is wrong if moving some parameter by 12.5 to 100 times its value, up and down, leaves every observation with a probability or density below `eps`, and this parameter is correlated with another one. The estimates and the log-likelihood are not affected. Reported divided by right standard errors in 646 simulated data sets (all distributions, coefficient of variation of WTP 0.2 to 1, n = 500 to 800, Rician 150):
+**Standard errors.** All versions from 5 February 2017 (commit 72120b2, which introduced `RealMin` with the default 1) to 21 December 2026 (77009ff, release 1.1.0) are concerned, with the default options (`HessEstFix = 3`, `RealMin = 1`) and DERIVESTsuite from a version of Tools older than its correction in December 2026. A standard error is wrong if moving some parameter by 12.5 to 100 times its value, up and down, leaves every observation with a probability or density below `eps`, and this parameter is correlated with another one. The estimates and the log-likelihood are not affected. Reported divided by right standard errors in 646 simulated data sets (version of 21 December 2026, all distributions, coefficient of variation of WTP 0.2 to 1, n = 500 to 800, Rician 150):
 
 | Data | Distribution | Reported / right | With a covariate |
 |---|---|---|---|
@@ -252,7 +252,7 @@ affected = any(H(triu(true(size(H)),1)) == 0)
 Results2 = DistFit(INPUT, dist, Results.beta);          % this version, started at the stored estimates
 ```
 
-(An element can also be 0 for a reason, e.g. between the spike and the parameters of the distribution when the zeros are coded `[0 0]`; then the standard errors do not change.) In the simulated data this test found all 80 wrong results. If only the table was kept, estimate the model again when it falls under one of the first six rows.
+(An element can also be 0 for a reason, e.g. between the spike and the parameters of the distribution when the zeros are coded `[0 0]`; then the standard errors do not change.) In the simulated data this test found all 80 wrong results of the version of 21 December 2026 and all 63 of that of 13 December (apart from the uniform and Johnson SB with open intervals, whose estimates were wrong as well, see below). If only the table was kept, estimate the model again when it falls under one of the first six rows.
 
 **Estimates and log-likelihoods.** Other defects did change estimates, in all versions since March 2016 (d4c1f78, constrained optimization): the optimizer stopped below the maximum with a positive exit flag and no warning (see "Optimizer" above). In simulated data this happened
 
