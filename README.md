@@ -215,7 +215,7 @@ The second and third arguments are optional; without a second copy the tests tak
 
     matlab -batch "addpath('tests'); [~,ok] = run_tests('path\to\Tools'); exit(double(~ok))"
 
-## Changes of December 2026
+## Changes in release 1.2.0 (December 2026)
 
 Found in an audit of the package in which every distribution was fitted to simulated data of the usual kinds (open-ended answers, payment card, single- and double-bounded dichotomous choice, with and without zeros and covariates) and compared with MATLAB's own `fitdist` / `mle`, with a likelihood written out independently, and with a second numerical Hessian. What this means for results you already have is in the next section.
 
