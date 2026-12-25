@@ -35,7 +35,9 @@ switch type
         p = (exp(-0.5.*(gamma+delta.*asinh((x-xi)./sigma)).^2).*delta)./((2*pi).^(0.5).*((x-xi).^2+sigma.^2).^(0.5));
 	case 'SL' % semi-bounded
         p = zeros(size(x));
-        p(x > xi) = (exp(-0.5*(gamma(x > xi)+delta(x > xi).*log((x(x > xi)-xi(x > xi))./sigma(x > xi))).^2).*delta(x > xi)) ./ ((2*pi)^(0.5).*(x(x > xi)-xi(x > xi)));
+        ind = (x > xi) & (sigma > 0);
+        p(ind) = (exp(-0.5*(gamma(ind)+delta(ind).*log((x(ind)-xi(ind))./sigma(ind))).^2).*delta(ind)) ./ ((2*pi)^(0.5).*(x(ind)-xi(ind)));
+        p(sigma <= 0) = NaN; % outside the parameter space (as MATLAB's pdf)
 %         p(x <= mi) = 0;
 	case 'SB' % bounded
         p = zeros(size(x));

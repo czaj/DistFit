@@ -44,9 +44,10 @@ if upper % 1 - CDF = Phi(-z), 1 below the support and 0 above it
             p = 0.5.*erfc((gamma+delta.*asinh((x-xi)./sigma))./(2^0.5));
         case 'SL' % semi-bounded
             p = ones(size(x));
-            ind = (x > xi) & (x < Inf);
+            ind = (x > xi) & (x < Inf) & (sigma > 0);
             p(ind) = 0.5.*erfc((gamma(ind)+delta(ind).*log((x(ind)-xi(ind))./sigma(ind)))./(2^0.5));
             p(x == Inf) = 0;
+            p(sigma <= 0) = NaN; % outside the parameter space (as MATLAB's cdf)
         case 'SB' % bounded
             p = ones(size(x));
             ind = (x > xi) & (x < xi + sigma);
@@ -67,9 +68,10 @@ switch type
         if sum(ind1) > 0
             p(ind1) = 0.5.*erfc(-(gamma(ind1)+delta(ind1).*log((x(ind1)-xi(ind1))./sigma(ind1)))./(2^0.5));
         end
-        ind2 = (x > xi + sigma) & (x < Inf);
+        ind2 = (x > xi + sigma) & (x < Inf) & (sigma > 0);
         p(ind2) = 0.5.*(1+erf((gamma(ind2)+delta(ind2).*log((x(ind2)-xi(ind2))./sigma(ind2)))./(2^0.5)));
         p(x == Inf) = 1; 
+        p(sigma <= 0) = NaN; % outside the parameter space (as MATLAB's cdf)
 	case 'SB' % bounded
         p = zeros(size(x));
         ind1 = (x > xi) & (x < xi+sigma/2);

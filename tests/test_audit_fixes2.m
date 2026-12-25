@@ -326,6 +326,16 @@ R = dfit(struct('bounds', [w w]), 18);
 Re = dfit(struct('bounds', [w w], 'ExpB', [0 1]), 0);
 T = tcheck(T, '(q) results table: inverse Gaussian mu and lambda; log(sigma) for a parameter with ExpB = 1', isequal(R.R_out(2,[2 6]), {'mu','lambda'}) && isequal(Re.R_out(2,[2 6]), {'mu','log(sigma)'}), ...
     strjoin([R.R_out(2,[2 6]) Re.R_out(2,[2 6])], ', '));
+
+% (r) Johnson SL with a covariate of lambda: the numerical derivatives also evaluate lambda < 0
+x = rand(400, 1);
+try
+    R = dfit(struct('bounds', [w w] + 1, 'X', x, 'BActive', [1 1 1 0 0 0 0 1]), 22);
+    ok = R.flag > 0 && isreal(R.std) && all(isfinite(R.std(1:3))) && isfinite(R.std(8)); msg = sprintf('beta %s, s.e. %s', mat2str(R.beta', 4), mat2str(R.std', 4));
+catch err
+    ok = false; msg = err.message;
+end
+T = tcheck(T, '(r) Johnson SL, lambda depends on a covariate: estimated', ok, msg);
 end
 
 
