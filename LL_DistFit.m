@@ -116,6 +116,7 @@ end
 p = (1-pSpike).*dp + pSpike.*Hit0; % scale down to allow for the probability of spike; add it where 0 is in the interval
 
 if RealMin == 0
+    p(p < 0) = 0; % rounding of a probability of 0, or a density at parameters outside the parameter space: log(0) = -Inf, not a complex number
     f = log(p).*weights;
 else
     p(p > 1 & ~Dens) = 1; % probabilities (not densities) capped at 1
