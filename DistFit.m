@@ -852,7 +852,7 @@ Results.BActive = INPUT.BActive;
 % 2 - BHHH (outer product of gradients), observation-level Jacobian from DERIVESTsuite jacobianest
 % 1 - BHHH (outer product of gradients), observation-level Jacobian from finite differences (numdiff)
 % 0 - Hessian approximation retained from fmincon (not available for fminsearch, which then uses 1)
-% If the matrix is not positive definite, the next method is tried (3 -> 2 -> 1 -> 0); Results.HessEstFix records the one used.
+% If the matrix is not positive definite, the next method is tried (3 -> 2 -> 1); Results.HessEstFix records the one used.
 if INPUT.HessEstFix == 0 && isequal(INPUT.Algorithm,'search')
     INPUT.HessEstFix = 1;
 end
@@ -913,10 +913,7 @@ if INPUT.HessEstFix == 1
     Results.ihess = inv(Results.hess);
     [~,err] = cholcov(Results.ihess);
     if err ~= 0
-        cprintf(rgb('DarkOrange'), 'WARNING: AVC is not positive semi-definite - trying a different Hessian approximation method \n')
-        if ~isequal(INPUT.Algorithm,'search')
-            INPUT.HessEstFix = 0;
-        end
+        cprintf(rgb('DarkOrange'), 'WARNING: AVC is not positive semi-definite - no standard errors: the model is not identified, or an estimate lies at the limit of its range \n')
     end
 end
 

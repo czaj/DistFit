@@ -314,6 +314,12 @@ R = dfit(struct('bounds', floor([w w]/10)*10 + [zeros(40,1) 10*ones(40,1)], 'Sim
 T = tcheck(T, '(o) SimStats of the truncated normal: no negative limit of the mean, P(W <= 0) = 0 in every parameter draw', ...
     normcdf(-R.beta(2)/R.std(2)) > 0.01 && R.stats(3,1) > 0 && all(R.stats(:,12) == 0), ...
     sprintf('beta %s, s.e. %s; mean %s, P(W <= 0) %s', mat2str(R.beta', 4), mat2str(R.std', 4), mat2str(R.stats(:,1)', 4), mat2str(R.stats(:,12)', 4)));
+
+% (p) no covariance matrix (a covariate that does not vary): the method reported is the last one that was tried
+rng(516, 'twister');
+w = exprnd(25, 400, 1);
+R = dfit(struct('bounds', [w w], 'X', zeros(400,1)), 11);
+T = tcheck(T, '(p) model that is not identified: Results.HessEstFix = 1 (BHHH), not 0', R.HessEstFix == 1 && ~any(isfinite(R.std(3:4))), sprintf('HessEstFix %d, s.e. %s', R.HessEstFix, mat2str(R.std', 4)));
 end
 
 
