@@ -6,6 +6,8 @@ fitting willingness-to-pay distributions to contingent valuation data in MATLAB.
 
 DistFit estimates a parametric distribution of willingness to pay (WTP) by maximum likelihood from interval-valued responses (payment card, single- or double-bounded dichotomous choice), exact responses (open-ended questions) or any mix of the two. 23 distributions are available; their parameters can depend on covariates, and the model can have a mass at zero WTP through zero inflation, censoring at zero, or both.
 
+**DistFit is for power users** who work with contingent valuation data: you code the answers as intervals, choose the distribution, the treatment of zeros and the parameters that depend on covariates, and compare the models. To see what it does, run `demo.m`, which fits 22 of the distributions to payment-card data.
+
 ## Requirements and installation
 
 - MATLAB with the Statistics and Machine Learning Toolbox and the Optimization Toolbox.
